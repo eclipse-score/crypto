@@ -118,10 +118,13 @@ class ICertificateManagementContext : public IContext
     /// An existing certificate in the target slot is replaced. The daemon uses
     /// the session-scoped CRL associated with the source certificate when present;
     /// otherwise it uses the persistent CRL associated with the source slot, if any.
-    /// If no associated CRL is available, the certificate is saved without a CRL.
+    /// The CRL is validated against the certificate before anything is stored; a CRL
+    /// the certificate did not issue is treated as absent. If no CRL issued by the
+    /// certificate is available, the certificate is saved without a CRL.
     ///
-    /// No CRL re-validation occurs — the daemon reuses the CRL it already accepted.
-    /// Propagating that CRL is a slot persistence operation, not a CRL import.
+    /// The CRL is the one available at save time. To keep a certificate with its
+    /// slot CRL, save it before that slot is overwritten; otherwise a matching CRL
+    /// can be attached with a session-scoped ImportCrl before saving.
     /// This operation is not atomic: the certificate may already have been stored
     /// if propagating its CRL subsequently fails.
     ///
