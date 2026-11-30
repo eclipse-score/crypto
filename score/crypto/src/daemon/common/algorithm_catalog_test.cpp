@@ -207,4 +207,69 @@ TEST(AlgorithmCatalogTest, KeyRowsAreNotOperations)
     }
 }
 
+TEST(AlgorithmCatalogTest, SharedSecretIsRawMaterialWithoutAnOperationOrDefaultLength)
+{
+    const auto row = score::crypto::GetAlgorithmDescriptor("SHARED-SECRET");
+    ASSERT_TRUE(row.has_value());
+    EXPECT_EQ(row->id, Algorithm::kSharedSecret);
+    EXPECT_EQ(static_cast<std::uint16_t>(row->id), 50U);
+    EXPECT_EQ(row->category, AlgorithmCategory::kKey);
+    EXPECT_EQ(row->key_type, KeyType::kSecret);
+    EXPECT_EQ(row->key_bits, 0U);
+    EXPECT_EQ(row->hash, HashFunction::kNone);
+    EXPECT_EQ(row->curve, EccCurve::kNone);
+    EXPECT_EQ(row->mode, score::crypto::CipherMode::kNone);
+    EXPECT_EQ(row->output_size, 0U);
+    EXPECT_FALSE(score::crypto::GetKeySizeBytes(row->id).has_value());
+}
+
+TEST(AlgorithmCatalogTest, EcdhHasOneRowPerCurveWithAFieldSizedSecret)
+{
+    struct EcdhRow
+    {
+        std::string_view name;
+        Algorithm id;
+        std::uint16_t id_value;
+        EccCurve curve;
+        std::uint16_t key_bits;
+        std::uint16_t secret_size;
+    };
+    constexpr EcdhRow kRows[] = {
+        {"ECDH-P256", Algorithm::kEcdhP256, 51U, EccCurve::kP256, 256U, 32U},
+        {"ECDH-P384", Algorithm::kEcdhP384, 52U, EccCurve::kP384, 384U, 48U},
+        {"ECDH-P521", Algorithm::kEcdhP521, 53U, EccCurve::kP521, 521U, 66U},
+    };
+
+    std::size_t agreement_rows{0U};
+    for (const auto& row : score::crypto::kAlgorithmCatalog)
+    {
+        if (row.category == AlgorithmCategory::kKeyAgreement)
+        {
+            ++agreement_rows;
+        }
+    }
+    EXPECT_EQ(agreement_rows, 3U);
+
+    for (const auto& expected : kRows)
+    {
+        const auto row = score::crypto::GetAlgorithmDescriptor(expected.name);
+        ASSERT_TRUE(row.has_value()) << expected.name;
+        EXPECT_EQ(row->id, expected.id) << expected.name;
+        EXPECT_EQ(static_cast<std::uint16_t>(row->id), expected.id_value) << expected.name;
+        EXPECT_EQ(row->category, AlgorithmCategory::kKeyAgreement) << expected.name;
+        EXPECT_EQ(row->key_type, KeyType::kEcc) << expected.name;
+        EXPECT_EQ(row->curve, expected.curve) << expected.name;
+        EXPECT_EQ(row->key_bits, expected.key_bits) << expected.name;
+        EXPECT_EQ(row->hash, HashFunction::kNone) << expected.name;
+        EXPECT_EQ(row->mode, score::crypto::CipherMode::kNone) << expected.name;
+        EXPECT_EQ(row->output_size, expected.secret_size) << expected.name;
+    }
+
+    // The scheme name is exact: no bare "ECDH", no curve-less or hyphenated curve spelling.
+    EXPECT_FALSE(score::crypto::FromAlgorithmName("ECDH").has_value());
+    EXPECT_FALSE(score::crypto::FromAlgorithmName("ECDH-P-256").has_value());
+    EXPECT_FALSE(score::crypto::FromAlgorithmName("ecdh-p256").has_value());
+    EXPECT_FALSE(score::crypto::FromAlgorithmName("ECDH-P256-SHA256").has_value());
+}
+
 }  // namespace

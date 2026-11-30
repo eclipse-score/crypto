@@ -25,14 +25,15 @@ namespace score::crypto
 /// @brief Operation class an algorithm identifier belongs to.
 enum class AlgorithmCategory : std::uint8_t
 {
-    kUnknown,    ///< Not an identifier this build knows.
-    kHash,       ///< Message digest.
-    kMac,        ///< Message authentication code.
-    kCipher,     ///< Unauthenticated symmetric cipher.
-    kAead,       ///< Authenticated symmetric cipher.
-    kSignature,  ///< Signature scheme: key family, curve and digest.
-    kKey,        ///< Key algorithm only; names key material, not an operation.
-    kRandom      ///< Random bit generator.
+    kUnknown,      ///< Not an identifier this build knows.
+    kHash,         ///< Message digest.
+    kMac,          ///< Message authentication code.
+    kCipher,       ///< Unauthenticated symmetric cipher.
+    kAead,         ///< Authenticated symmetric cipher.
+    kSignature,    ///< Signature scheme: key family, curve and digest.
+    kKey,          ///< Key algorithm only; names key material, not an operation.
+    kRandom,       ///< Random bit generator.
+    kKeyAgreement  ///< Key agreement scheme: key family and curve.
 };
 
 /// @brief Kind of key material an algorithm consumes.
@@ -153,24 +154,37 @@ enum class Algorithm : std::uint16_t
     kEcdsaP384Sha512,
     kEcdsaP521Sha224,
     kEcdsaP521Sha256,
-    kEcdsaP521Sha384
+    kEcdsaP521Sha384,
+
+    // Raw agreement material; its actual byte length belongs to the key handle.
+    kSharedSecret,
+
+    // Key agreement
+    kEcdhP256,
+    kEcdhP384,
+    kEcdhP521
 };
 
 static_assert((static_cast<std::uint16_t>(Algorithm::kEcdsaP256Sha256) == 18U) &&
                   (static_cast<std::uint16_t>(Algorithm::kCtrDrbg) == 40U) &&
-                  (static_cast<std::uint16_t>(Algorithm::kEcdsaP521Sha384) == 49U),
+                  (static_cast<std::uint16_t>(Algorithm::kEcdsaP521Sha384) == 49U) &&
+                  (static_cast<std::uint16_t>(Algorithm::kSharedSecret) == 50U) &&
+                  (static_cast<std::uint16_t>(Algorithm::kEcdhP521) == 53U),
               "Algorithm values are stable; append new enumerators at the end");
 
 /// @brief Provider-independent properties of one algorithm.
 ///
 /// @note @c key_bits is the nominal key length: the AES variant, the curve
-///       order, or the default secret length for HMAC.
+///       order, or the default secret length for HMAC. It is zero for a raw
+///       shared secret, whose length is recorded on its provider key handle.
 /// @note @c output_size is the fixed length in bytes of the digest, MAC or
 ///       signature. It is zero where the output length follows the input, as
 ///       for ciphers. ECDSA signatures use the fixed-length IEEE P1363 r||s
 ///       form, which is the wire format of this stack; RSA-PSS signatures are
 ///       as long as the modulus and Ed25519 signatures are 64 bytes.
 /// @note For RSA @c key_bits is the modulus length; for Ed25519 it is 256.
+/// @note For ECDH @c output_size is the length of the raw shared secret, the
+///       x-coordinate of the shared point, which is one field element.
 struct AlgorithmDescriptor
 {
     Algorithm id{Algorithm::kUnknown};
@@ -411,6 +425,22 @@ namespace algorithm_catalog_detail
             0U};
 }
 
+/// ECDH on @p curve. The raw shared secret is one field element.
+[[nodiscard]] constexpr AlgorithmDescriptor Ecdh(Algorithm id, std::string_view name, EccCurve curve) noexcept
+{
+    return {id,
+            name,
+            AlgorithmCategory::kKeyAgreement,
+            KeyType::kEcc,
+            EccKeyBits(curve),
+            HashFunction::kNone,
+            curve,
+            CipherMode::kNone,
+            EccFieldSize(curve),
+            0U,
+            0U};
+}
+
 [[nodiscard]] constexpr AlgorithmDescriptor Rbg(Algorithm id, std::string_view name) noexcept
 {
     return {id,
@@ -528,6 +558,14 @@ inline constexpr AlgorithmDescriptor kAlgorithmCatalog[] = {
     algorithm_catalog_detail::RsaKey(Algorithm::kRsa4096, "RSA-4096", 4096U),
 
     algorithm_catalog_detail::Rbg(Algorithm::kCtrDrbg, "CTR-DRBG"),
+
+    // Not an AES/HMAC key or a KDF result. No default length or operation is implied.
+    {Algorithm::kSharedSecret, "SHARED-SECRET", AlgorithmCategory::kKey, KeyType::kSecret},
+
+    // ECDH names the scheme only; the local key is an EC key row on the same curve.
+    algorithm_catalog_detail::Ecdh(Algorithm::kEcdhP256, "ECDH-P256", EccCurve::kP256),
+    algorithm_catalog_detail::Ecdh(Algorithm::kEcdhP384, "ECDH-P384", EccCurve::kP384),
+    algorithm_catalog_detail::Ecdh(Algorithm::kEcdhP521, "ECDH-P521", EccCurve::kP521),
 };
 
 /// @brief Look up the catalog row of an algorithm.
@@ -598,11 +636,11 @@ inline constexpr AlgorithmDescriptor kAlgorithmCatalog[] = {
 /// @brief Key length in bytes implied by an algorithm.
 ///
 /// For curves this is the byte length of one coordinate, so P-521 gives 66.
-/// @return The length, or std::nullopt when the algorithm takes no key.
+/// @return The length, or std::nullopt when the algorithm takes no key or has no default key length.
 [[nodiscard]] inline constexpr std::optional<std::size_t> GetKeySizeBytes(Algorithm algorithm) noexcept
 {
     const auto row = GetAlgorithmDescriptor(algorithm);
-    if (!row.has_value() || (row->key_type == KeyType::kNone))
+    if (!row.has_value() || (row->key_type == KeyType::kNone) || (row->id == Algorithm::kSharedSecret))
     {
         return std::nullopt;
     }

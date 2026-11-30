@@ -290,10 +290,12 @@ struct AgreeKeyParams
     score::cpp::span<const uint8_t> peer_public_key{};
 
     /// @brief Key agreement algorithm (required).
-    /// Examples: "ECDH-P256", "X25519", "ML-KEM-768"
+    /// Supported: "ECDH-P256", "ECDH-P384", "ECDH-P521"
     AlgorithmId agreement_algorithm{};
 
-    /// @brief Format of the peer public key data. Defaults to raw/uncompressed.
+    /// @brief Format of the peer public key data. Defaults to kRaw.
+    /// kRaw: SEC1 point, uncompressed 0x04||X||Y or compressed 0x02/0x03||X.
+    /// kDer: SubjectPublicKeyInfo on the named curve of the agreement algorithm.
     std::optional<FormatType> public_key_format{std::nullopt};
 
     /// @brief Algorithm for the output key when KDF is used (optional).
