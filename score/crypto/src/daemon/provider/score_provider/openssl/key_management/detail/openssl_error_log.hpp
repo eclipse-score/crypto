@@ -29,20 +29,31 @@ namespace score::crypto::daemon::provider::openssl::detail
 ///
 /// Only the error strings are logged, never key material or extended error
 /// data. Draining keeps a stale entry from being attributed to a later call.
+/// At most kMaxLoggedOpenSslErrors entries are logged; the rest are counted so
+/// that a deep queue cannot flood the log.
 inline void LogOpenSslErrors(std::string_view prefix, std::string_view operation)
 {
     constexpr std::size_t kErrorBufferSize = 256U;
-    bool logged_error{false};
+    constexpr std::size_t kMaxLoggedOpenSslErrors = 4U;
+    std::size_t error_count{0U};
     for (auto error = ERR_get_error(); error != 0UL; error = ERR_get_error())
     {
-        std::array<char, kErrorBufferSize> message{};
-        ERR_error_string_n(error, message.data(), message.size());
-        score::mw::log::LogError() << prefix << operation << ": " << std::string_view{message.data()};
-        logged_error = true;
+        if (error_count < kMaxLoggedOpenSslErrors)
+        {
+            std::array<char, kErrorBufferSize> message{};
+            ERR_error_string_n(error, message.data(), message.size());
+            score::mw::log::LogError() << prefix << operation << ": " << std::string_view{message.data()};
+        }
+        ++error_count;
     }
-    if (!logged_error)
+    if (error_count == 0U)
     {
         score::mw::log::LogError() << prefix << operation << ": failed without an OpenSSL error entry";
+    }
+    else if (error_count > kMaxLoggedOpenSslErrors)
+    {
+        score::mw::log::LogError() << prefix << operation << ": " << (error_count - kMaxLoggedOpenSslErrors)
+                                   << " more OpenSSL error entries suppressed";
     }
 }
 

@@ -45,14 +45,6 @@ constexpr auto kSharedSecretAlgorithm = *::score::crypto::GetAlgorithmDescriptor
 using Error = ::score::crypto::daemon::common::DaemonErrorCode;
 using Permission = ::score::crypto::KeyOperationPermission;
 
-bool SameAlgorithm(const AlgorithmDescriptor& lhs, const AlgorithmDescriptor& rhs) noexcept
-{
-    return (lhs.id == rhs.id) && (lhs.name == rhs.name) && (lhs.category == rhs.category) &&
-           (lhs.key_type == rhs.key_type) && (lhs.key_bits == rhs.key_bits) && (lhs.hash == rhs.hash) &&
-           (lhs.curve == rhs.curve) && (lhs.mode == rhs.mode) && (lhs.output_size == rhs.output_size) &&
-           (lhs.block_size == rhs.block_size) && (lhs.iv_size == rhs.iv_size);
-}
-
 ::score::crypto::Expected<void, Error> Reject(Error error, std::string_view reason)
 {
     score::mw::log::LogError() << kLogPrefix << "AgreeEcdh: " << reason;
@@ -73,8 +65,8 @@ bool SameAlgorithm(const AlgorithmDescriptor& lhs, const AlgorithmDescriptor& rh
     }
     // An omitted descriptor means raw agreement material. Producing an AES/HMAC
     // key instead requires a KDF; never relabel the raw ECDH bytes as such a key.
-    if (!SameAlgorithm(request.output_algorithm, AlgorithmDescriptor{}) &&
-        !SameAlgorithm(request.output_algorithm, kSharedSecretAlgorithm))
+    if (!detail::IsSameAlgorithm(request.output_algorithm, AlgorithmDescriptor{}) &&
+        !detail::IsSameAlgorithm(request.output_algorithm, kSharedSecretAlgorithm))
     {
         return Reject(Error::kUnsupportedAlgorithm, "the output must be SHARED-SECRET");
     }
@@ -112,6 +104,10 @@ bool SameAlgorithm(const AlgorithmDescriptor& lhs, const AlgorithmDescriptor& rh
     {
         return Reject(Error::kInvalidArgument, "the local key has no native key");
     }
+    if ((request.private_key_handler == nullptr) || (request.private_key_handler->GetProviderId() != provider_id))
+    {
+        return Reject(Error::kInvalidArgument, "the local key has no handler of this provider");
+    }
     if (!IsEcdhKeySupported(request.agreement_algorithm, handle.algorithm))
     {
         return Reject(Error::kUnsupportedAlgorithm, "the local key is not an EC key on the agreement curve");
@@ -125,17 +121,12 @@ bool SameAlgorithm(const AlgorithmDescriptor& lhs, const AlgorithmDescriptor& rh
     return {};
 }
 
-/// Validates the borrowed native local key before its private scalar is used.
+/// Validates the borrowed native local key before its private scalar is first used.
 ///
 /// Imported keys are not validated at import time, so a key whose public
 /// point does not match its scalar is caught here.
-::score::crypto::Expected<void, Error> CheckLocalEcKey(EVP_PKEY* pkey, const AlgorithmDescriptor& key_row)
+::score::crypto::Expected<void, Error> CheckLocalEcKey(EVP_PKEY* pkey)
 {
-    if (!IsEcKeyOnCurve(pkey, key_row))
-    {
-        return Reject(Error::kIncompatibleKeyType, "the native local key is not on the expected curve");
-    }
-
     ERR_clear_error();
     const detail::EvpPkeyCtxPtr check_ctx{EVP_PKEY_CTX_new_from_pkey(nullptr, pkey, nullptr)};
     if (!check_ctx)
@@ -227,7 +218,9 @@ bool IsEcdhSupported(const ::score::crypto::AlgorithmDescriptor& agreement) noex
 bool IsEcdhKeySupported(const ::score::crypto::AlgorithmDescriptor& agreement,
                         const ::score::crypto::AlgorithmDescriptor& local_key) noexcept
 {
-    return IsEcdhSupported(agreement) && IsEcKeySupported(local_key) && (local_key.curve == agreement.curve);
+    return IsEcdhSupported(agreement) && IsEcKeySupported(local_key) &&
+           (local_key.category != ::score::crypto::AlgorithmCategory::kSignature) &&
+           (local_key.curve == agreement.curve);
 }
 
 ::score::crypto::Expected<key_management::IKeyHandler::Sptr, ::score::crypto::daemon::common::DaemonErrorCode>
@@ -239,14 +232,33 @@ AgreeEcdh(::score::crypto::daemon::common::ProviderId provider_id, const key_man
         return ::score::crypto::make_unexpected(checked.error());
     }
 
-    // Borrow the native key; the caller keeps its owning key entry alive.
+    // Borrow the native key from the handler the executor pins for this call.
     const auto& handle = request.private_key;
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-    auto* pkey = reinterpret_cast<EVP_PKEY*>(static_cast<std::uintptr_t>(handle.opaque_id));
-    const auto local_checked = CheckLocalEcKey(pkey, handle.algorithm);
-    if (!local_checked.has_value())
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
+    auto* const handler = static_cast<OpenSslKeyHandler*>(request.private_key_handler);
+    EVP_PKEY* const pkey = handler->GetPkey();
+    if ((pkey == nullptr) ||
+        (static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(pkey)) !=  // NOLINT(*-reinterpret-cast)
+         handle.opaque_id))
     {
-        return ::score::crypto::make_unexpected(local_checked.error());
+        score::mw::log::LogError() << kLogPrefix << "AgreeEcdh: the handler does not own the local key";
+        return ::score::crypto::make_unexpected(Error::kInvalidArgument);
+    }
+    if (!IsEcKeyOnCurve(pkey, handle.algorithm))
+    {
+        score::mw::log::LogError() << kLogPrefix << "AgreeEcdh: the native local key is not on the expected curve";
+        return ::score::crypto::make_unexpected(Error::kIncompatibleKeyType);
+    }
+    // Imported keys are validated on first use only; the key material never
+    // changes afterwards, so later agreements can rely on that result.
+    if (!handler->IsAgreementKeyValidated())
+    {
+        const auto local_checked = CheckLocalEcKey(pkey);
+        if (!local_checked.has_value())
+        {
+            return ::score::crypto::make_unexpected(local_checked.error());
+        }
+        handler->MarkAgreementKeyValidated();
     }
 
     auto peer_key = ParseEcPublicKey(handle.algorithm,
@@ -279,7 +291,9 @@ AgreeEcdh(::score::crypto::daemon::common::ProviderId provider_id, const key_man
     {
         return ::score::crypto::make_unexpected(derived.error());
     }
-    const auto secret_handle = detail::MakeKeyHandle(provider_id, kSharedSecretAlgorithm, request.permissions, secret);
+    // The raw secret only feeds a KDF, so kDerive is the one operation it may keep.
+    const auto secret_handle = detail::MakeKeyHandle(
+        provider_id, kSharedSecretAlgorithm, request.permissions & Permission::kDerive, secret);
 
     // Only the owning handler leaves this function. The executor registers it
     // and returns a logical resource ID, never the secret bytes or native pointer.

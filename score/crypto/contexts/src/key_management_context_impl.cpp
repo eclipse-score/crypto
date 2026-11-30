@@ -453,26 +453,19 @@ score::Result<CryptoResourceGuard> KeyManagementContextImpl::AgreeKey(const Agre
 
     // Extract the daemon-assigned shared-secret resource id from the response
     auto resource_id_result = validator.getParameterAt<std::uint64_t>(0, 0);
-    if (!resource_id_result.has_value())
+    auto provider_result = validator.getParameterAt<std::uint16_t>(0, 1);
+    if (!resource_id_result.has_value() || (resource_id_result.value() == 0U) || !provider_result.has_value())
     {
-        score::mw::log::LogError()
-            << "[API][KeyMgmtContextImpl] ERROR: KEY_AGREE response has invalid resource_id type";
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: KEY_AGREE returned invalid key metadata";
         return score::Result<CryptoResourceGuard>{
-            score::unexpect,
-            MakeError(CryptoErrorCode::kOperationFailed, "KEY_AGREE response has invalid resource_id type")};
+            score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "KEY_AGREE returned invalid key metadata")};
     }
 
     CryptoResourceId resource_id{};
     resource_id.id = resource_id_result.value();
     resource_id.type = ResourceType::kKey;
     resource_id.persistence = ResourcePersistence::kEphemeral;
-
-    // Extract optional provider id from response (param 0, index 1)
-    auto provider_result = validator.getParameterAt<std::uint16_t>(0, 1);
-    if (provider_result.has_value())
-    {
-        resource_id.primary_provider = provider_result.value();
-    }
+    resource_id.primary_provider = provider_result.value();
 
     return CryptoResourceGuardFactory::Make(m_release_callback, resource_id);
 }

@@ -16,6 +16,7 @@
 
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_handler.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -95,11 +96,19 @@ class OpenSslKeyHandler final : public key_management::IKeyHandler
     /// Returns nullptr for symmetric keys or after Release(). Ownership stays here.
     [[nodiscard]] evp_pkey_st* GetPkey() const noexcept;
 
+    /// True once the private key passed the checks that precede an agreement.
+    [[nodiscard]] bool IsAgreementKeyValidated() const noexcept;
+
+    /// Records that the private key passed the checks that precede an agreement,
+    /// so later agreements with the same key can skip them.
+    void MarkAgreementKeyValidated() noexcept;
+
   private:
     std::vector<std::uint8_t> m_key_bytes;
     EvpPkeyPtr m_pkey;
     key_management::ProviderKeyHandle m_handle;
     bool m_released;
+    std::atomic<bool> m_agreement_key_validated;
 };
 
 }  // namespace score::crypto::daemon::provider::openssl

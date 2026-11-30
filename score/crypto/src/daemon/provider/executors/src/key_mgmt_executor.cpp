@@ -565,6 +565,9 @@ Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorC
 
     key_management::KeyAgreeRequest agree_req{};
     agree_req.private_key = handle;
+    // The entry stays resolved for this call, so its handler outlives the provider call.
+    const auto private_key_handler = entry_res.value()->GetKeyHandler();
+    agree_req.private_key_handler = private_key_handler.get();
     agree_req.agreement_algorithm = agreement_algorithm.value();
     agree_req.permissions = static_cast<Permission>(*permissions);
     agree_req.public_key_format = format.value();
@@ -585,8 +588,8 @@ Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorC
                                                          std::move(agree_result.value()));
     if (!node_id_result.has_value())
     {
-        return score::crypto::make_unexpected(
-            score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: secret registration failed";
+        return score::crypto::make_unexpected(node_id_result.error());
     }
 
     common::ResponseParameters output;

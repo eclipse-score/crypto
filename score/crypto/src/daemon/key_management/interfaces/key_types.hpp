@@ -28,6 +28,8 @@
 namespace score::crypto::daemon::key_management
 {
 
+class IKeyHandler;
+
 // ---------------------------------------------------------------------------
 // ProviderKeyHandle — opaque per-key runtime reference
 // ---------------------------------------------------------------------------
@@ -150,6 +152,9 @@ struct KeyDeriveRequest
 struct KeyAgreeRequest
 {
     ProviderKeyHandle private_key{};
+    /// Handler that owns private_key. Borrowed: the caller keeps it alive for the
+    /// duration of the call, so the provider may read the key material through it.
+    IKeyHandler* private_key_handler{nullptr};
     const std::uint8_t* peer_public_key{nullptr};
     std::size_t peer_public_key_size{0U};
     /// Agreement scheme: a catalog row of category kKeyAgreement, e.g. ECDH-P256.
