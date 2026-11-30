@@ -12,6 +12,7 @@
  ********************************************************************************/
 
 #include "score/crypto/contexts/src/trust_store_management_context_impl.hpp"
+#include "score/crypto/contexts/src/cert_resource_id_checks.hpp"
 
 #include "score/crypto/common/error_domain.hpp"
 #include "score/crypto/common/src/i_release_callback.hpp"
@@ -170,6 +171,14 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::AddCertificateToT
     const CryptoResourceId& trust_store,
     const CryptoResourceId& cert)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertificateSourceId(cert))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "AddCertificateToTrustStore requires a trust store, and a certificate or certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=certificate or slot node id (uint64)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_ADD_CERT};
     auto req = proto::ControlRequestBuilder()
@@ -190,6 +199,15 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::AddCertificateToT
     const CryptoResourceId& trust_store,
     const CryptoResourceId& cert)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertificateSourceId(cert))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "AddCertificateToTrustStoreWithCrl requires a trust store, and a certificate or "
+                      "certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=certificate or slot node id (uint64),
     //          [2]=with_crl (uint8, non-zero requests the daemon-side CRL association)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_ADD_CERT};
@@ -212,6 +230,14 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::RemoveCertificate
     const CryptoResourceId& trust_store,
     const CryptoResourceId& cert)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertificateSourceId(cert))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "RemoveCertificateFromTrustStore requires a trust store, and a certificate or certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=certificate node id (uint64).
     // The daemon resolves the fingerprint from the loaded certificate.
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_REMOVE_CERT_BY_ID};
@@ -234,6 +260,13 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::RemoveCertificate
     const CryptoResourceId& trust_store,
     score::cpp::span<const uint8_t, kSha256FingerprintSize> sha256_fingerprint)
 {
+    if (!IsTrustStoreId(trust_store))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument, "RemoveCertificateFromTrustStore requires a trust store")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=SHA-256 fingerprint (data buffer)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_REMOVE_CERT};
     proto::OperationRequestBuilder builder;
@@ -262,6 +295,14 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::EnableTrustStoreM
     const CryptoResourceId& trust_store,
     const CryptoResourceId& slot)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertSlotId(slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "EnableTrustStoreMember requires a trust store and a certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=member slot node id (uint64)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_ENABLE_CERT};
     auto req = proto::ControlRequestBuilder()
@@ -282,6 +323,14 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::DisableTrustStore
     const CryptoResourceId& trust_store,
     const CryptoResourceId& slot)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertSlotId(slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "DisableTrustStoreMember requires a trust store and a certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=member slot node id (uint64)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_DISABLE_CERT};
     auto req = proto::ControlRequestBuilder()
@@ -303,6 +352,14 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::AcknowledgeTrustS
     const CryptoResourceId& slot,
     score::cpp::span<const uint8_t, kSha256FingerprintSize> expected_sha256_fingerprint)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertSlotId(slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "AcknowledgeTrustStoreMemberUpdate requires a trust store and a certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=member slot node id (uint64),
     //          [2]=expected SHA-256 fingerprint (data buffer)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_ACK_UPDATE};
@@ -334,6 +391,14 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::ImportCrlForTrust
     score::cpp::span<const uint8_t> crl_data,
     FormatType format)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertSlotId(slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "ImportCrlForTrustStoreMember requires a trust store and a certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=member slot node id (uint64),
     //          [2]=CRL format (uint8), [3]=CRL bytes (data buffer)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_IMPORT_CRL_FOR_MEMBER};
@@ -362,6 +427,14 @@ score::Result<std::monostate> TrustStoreManagementContextImpl::DeleteCrlForTrust
     const CryptoResourceId& trust_store,
     const CryptoResourceId& slot)
 {
+    if (!IsTrustStoreId(trust_store) || !IsCertSlotId(slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "DeleteCrlForTrustStoreMember requires a trust store and a certificate slot")};
+    }
+
     // Request: [0]=trust-store node id (uint64), [1]=member slot node id (uint64)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::TRUST_STORE_DELETE_CRL_FOR_MEMBER};
     auto req = proto::ControlRequestBuilder()

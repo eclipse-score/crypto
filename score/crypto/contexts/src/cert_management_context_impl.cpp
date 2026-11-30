@@ -12,6 +12,7 @@
  ********************************************************************************/
 
 #include "score/crypto/contexts/src/cert_management_context_impl.hpp"
+#include "score/crypto/contexts/src/cert_resource_id_checks.hpp"
 
 #include "score/crypto/common/error_domain.hpp"
 #include "score/crypto/common/src/crypto_resource_guard_factory.hpp"

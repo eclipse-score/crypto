@@ -76,6 +76,7 @@ cc_library(
     name = "crypto_contexts_impl",
     srcs = [
         "src/cert_management_context_impl.cpp",
+        "src/cert_resource_id_checks.hpp",
         "src/cipher_context_impl.cpp",
         "src/hash_context_impl.cpp",
         "src/key_management_context_impl.cpp",
