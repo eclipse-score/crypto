@@ -125,8 +125,9 @@ class ICertificateManagementContext : public IContext
     /// The CRL is the one available at save time. To keep a certificate with its
     /// slot CRL, save it before that slot is overwritten; otherwise a matching CRL
     /// can be attached with a session-scoped ImportCrl before saving.
-    /// This operation is not atomic: the certificate may already have been stored
-    /// if propagating its CRL subsequently fails.
+    /// This operation is not atomic. If propagating the CRL fails, the certificate
+    /// may already be stored and the slot's previous CRL removed; the slot's state
+    /// can be inspected with ICryptoContext::GetCertSlotObject().
     ///
     /// @param cert Source certificate handle (type = kCertificate or kCertSlot).
     /// @param target_slot Target persistent certificate slot (type = kCertSlot).

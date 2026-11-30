@@ -75,7 +75,7 @@ CertificateObjectImpl::CertificateObjectImpl(CryptoResourceId id,
       m_connection(std::move(connection)),
       m_transcoder(std::move(transcoder)),
       m_public_key_size(public_key_size),
-      m_public_key_algorithm(public_key_algorithm),
+      m_public_key_algorithm(std::move(public_key_algorithm)),
       m_operation_timeout(operation_timeout)
 {
 }

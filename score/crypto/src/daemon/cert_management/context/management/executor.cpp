@@ -189,7 +189,7 @@ score::crypto::Expected<common::ResponseParameters, Error> CertManagementExecuto
 // Parameter layout:
 //   request[0] = format (uint8)
 //   request[1] = certificate bytes (span<const uint8_t>)
-// Response: certificate node id (uint64), provider id (uint16)
+// Response: certificate node id (uint64)
 Response CertManagementExecutor::HandleParse(const CertExecutionContext& ctx, common::RequestParameters& request) const
 {
     const auto format = ExtractValue<std::uint8_t>(request, 0U);
@@ -220,12 +220,11 @@ Response CertManagementExecutor::HandleParse(const CertExecutionContext& ctx, co
 
     common::ResponseParameters out;
     out.push_back(static_cast<std::uint64_t>(registered.value().node_id));
-    out.push_back(static_cast<std::uint16_t>(ctx.provider_id));
     return out;
 }
 
 // Parameter layout: same as CERT_PARSE
-// Response: certificate count (uint64) followed by one certificate node id (uint64) per certificate.
+// Response: certificate count (uint64), then one certificate node id (uint64) per certificate.
 // All or nothing: on an error no certificate of the bundle stays registered.
 Response CertManagementExecutor::HandleParseChain(const CertExecutionContext& ctx,
                                                   common::RequestParameters& request) const
@@ -249,8 +248,7 @@ Response CertManagementExecutor::HandleParseChain(const CertExecutionContext& ct
         return score::crypto::make_unexpected(parsed.error());
     }
 
-    // The response carries the count and one id per certificate; a bundle whose ids cannot fit is refused before any
-    // certificate is registered.
+    // A bundle whose ids cannot fit the response is refused before any certificate is registered.
     const auto count = parsed.value().size();
     if ((1U + count) * sizeof(std::uint64_t) > common::kMaxResponsePayloadBytes)
     {
@@ -259,6 +257,7 @@ Response CertManagementExecutor::HandleParseChain(const CertExecutionContext& ct
         return score::crypto::make_unexpected(Error::kResponseTooLarge);
     }
 
+    constexpr std::size_t kFirstNodeIdIndex = 1U;
     common::ResponseParameters out;
     out.push_back(static_cast<std::uint64_t>(count));
     for (auto& certificate : parsed.value())
@@ -269,7 +268,7 @@ Response CertManagementExecutor::HandleParseChain(const CertExecutionContext& ct
         {
             // Release the certificates registered by this call, whose ids the caller does not receive. A failed
             // release leaves the node a child of the context, freed when the context closes.
-            for (std::size_t index = 1U; index < out.size(); ++index)
+            for (std::size_t index = kFirstNodeIdIndex; index < out.size(); ++index)
             {
                 static_cast<void>(m_service->ReleaseCertificate(ctx.client_id, std::get<std::uint64_t>(out[index])));
             }
@@ -285,7 +284,7 @@ Response CertManagementExecutor::HandleParseChain(const CertExecutionContext& ct
 // ---------------------------------------------------------------------------
 
 // Parameter layout: request[0] = slot node id (uint64)
-// Response: certificate node id (uint64), provider id (uint16)
+// Response: certificate node id (uint64)
 Response CertManagementExecutor::HandleLoad(const CertExecutionContext& ctx, common::RequestParameters& request) const
 {
     const auto slot_node = ExtractValue<std::uint64_t>(request, 0U);
@@ -310,7 +309,6 @@ Response CertManagementExecutor::HandleLoad(const CertExecutionContext& ctx, com
 
     common::ResponseParameters out;
     out.push_back(static_cast<std::uint64_t>(loaded.value().node_id));
-    out.push_back(static_cast<std::uint16_t>(ctx.provider_id));
     return out;
 }
 

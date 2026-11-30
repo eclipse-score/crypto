@@ -211,7 +211,7 @@ score::Result<CryptoResourceGuard> CertManagementContextImpl::ParseCertificate(
     FormatType format)
 {
     // Request: [0]=format (uint8), [1]=certificate bytes (data buffer)
-    // Response: [0][0]=uint64 node_id, [0][1]=uint16 provider_id
+    // Response: [0][0]=uint64 node_id
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_PARSE};
     proto::OperationRequestBuilder builder;
     builder.operation(op_id).with_in_val_uint8(static_cast<std::uint8_t>(format));
@@ -239,19 +239,16 @@ score::Result<CryptoResourceGuard> CertManagementContextImpl::ParseCertificate(
     }
 
     auto nid_res = validator.getParameterAt<std::uint64_t>(0, 0);
-    auto prov_res = validator.getParameterAt<std::uint16_t>(0, 1);
-    if (!nid_res.has_value() || !prov_res.has_value())
+    if (!nid_res.has_value())
     {
         return score::Result<CryptoResourceGuard>{
-            score::unexpect,
-            MakeError(CryptoErrorCode::kOperationFailed, "CERT_PARSE response missing node_id/provider_id")};
+            score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "CERT_PARSE response missing node_id")};
     }
 
     CryptoResourceId resource_id{};
     resource_id.id = nid_res.value();
     resource_id.type = ResourceType::kCertificate;
     resource_id.persistence = ResourcePersistence::kEphemeral;
-    resource_id.primary_provider = prov_res.value();
     return CryptoResourceGuardFactory::Make(m_release_callback, resource_id);
 }
 
@@ -295,27 +292,32 @@ score::Result<std::vector<CryptoResourceGuard>> CertManagementContextImpl::Parse
     }
 
     const std::size_t count = static_cast<std::size_t>(count_res.value());
-    // CERT_PARSE_CHAIN returns certificate node IDs without provider affinity.
-    constexpr std::uint16_t kNoProvider = 0U;
+    constexpr std::size_t kFirstNodeIdIndex = 1U;
 
+    // Every readable id gets a guard, so on a malformed response the guards release all nodes the response names.
     std::vector<CryptoResourceGuard> result{};
     result.reserve(count);
+    bool complete{true};
     for (std::size_t i = 0U; i < count; ++i)
     {
-        auto nid_res = validator.getParameterAt<std::uint64_t>(0, static_cast<int>(1U + i));
+        auto nid_res = validator.getParameterAt<std::uint64_t>(0, static_cast<int>(kFirstNodeIdIndex + i));
         if (!nid_res.has_value())
         {
-            return score::Result<std::vector<CryptoResourceGuard>>{
-                score::unexpect,
-                MakeError(CryptoErrorCode::kOperationFailed, "CERT_PARSE_CHAIN response missing node_id entry")};
+            complete = false;
+            continue;
         }
 
         CryptoResourceId resource_id{};
         resource_id.id = nid_res.value();
         resource_id.type = ResourceType::kCertificate;
         resource_id.persistence = ResourcePersistence::kEphemeral;
-        resource_id.primary_provider = kNoProvider;
         result.push_back(CryptoResourceGuardFactory::Make(m_release_callback, resource_id));
+    }
+    if (!complete)
+    {
+        return score::Result<std::vector<CryptoResourceGuard>>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kOperationFailed, "CERT_PARSE_CHAIN response missing node_id entry")};
     }
     return result;
 }
@@ -577,7 +579,7 @@ score::Result<CryptoResourceGuard> CertManagementContextImpl::LoadCertificate(co
     }
 
     // Request: [0]=slot_node_id (uint64)
-    // Response: [0][0]=uint64 node_id, [0][1]=uint16 provider_id
+    // Response: [0][0]=uint64 node_id
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_LOAD};
     auto req =
         proto::ControlRequestBuilder().forDataNodeId(m_context_id).operation(op_id).with_in_val_uint64(slot.id).build();
@@ -597,8 +599,7 @@ score::Result<CryptoResourceGuard> CertManagementContextImpl::LoadCertificate(co
     }
 
     auto node_res = validator.getParameterAt<std::uint64_t>(0, 0);
-    auto provider_res = validator.getParameterAt<std::uint16_t>(0, 1);
-    if (!node_res.has_value() || !provider_res.has_value())
+    if (!node_res.has_value())
     {
         return score::Result<CryptoResourceGuard>{
             score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "CERT_LOAD response incomplete")};
@@ -608,7 +609,6 @@ score::Result<CryptoResourceGuard> CertManagementContextImpl::LoadCertificate(co
     resource_id.id = node_res.value();
     resource_id.type = ResourceType::kCertificate;
     resource_id.persistence = ResourcePersistence::kEphemeral;
-    resource_id.primary_provider = provider_res.value();
     return CryptoResourceGuardFactory::Make(m_release_callback, resource_id);
 }
 

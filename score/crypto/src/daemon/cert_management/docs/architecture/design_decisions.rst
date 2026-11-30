@@ -784,8 +784,9 @@ Public Key Bytes Are Fetched on Export, Not Carried in the Certificate Snapshot
 Context
 -------
 
-A certificate view is a snapshot taken when it is created. It has no connection to the daemon, and
-the control plane bounds the size of a response payload. The public key of a certificate ranges from
+A certificate view holds a snapshot of the certificate's metadata, taken when it is created, and
+answers its field queries from that snapshot. The control plane bounds the size of a response
+payload. The public key of a certificate ranges from
 about 90 bytes for a P-256 key to about 2 KB for ML-DSA-65, so carrying the bytes in the metadata
 response would make lookups depend on key size and on that bound. Fetching the bytes when the view
 is created would add a round trip to every lookup. A slot can be rewritten after a view is created,

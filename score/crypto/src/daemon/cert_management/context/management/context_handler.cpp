@@ -45,7 +45,6 @@ score::crypto::Expected<std::monostate, common::DaemonErrorCode> CertManagementC
         return score::crypto::make_unexpected(common::DaemonErrorCode::kInvalidOperation);
     }
 
-    m_ctx.provider_id = init_params.provider_id;
     m_ctx.client_id = init_params.client_id;
     m_ctx.context_node_id = init_params.context_node_id;
     m_initialized = true;
