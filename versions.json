@@ -914,5 +914,9 @@
   {
     "version": "pr-486",
     "url": "https://eclipse-score.github.io/crypto/pr-486/"
+  },
+  {
+    "version": "pr-487",
+    "url": "https://eclipse-score.github.io/crypto/pr-487/"
   }
 ]
