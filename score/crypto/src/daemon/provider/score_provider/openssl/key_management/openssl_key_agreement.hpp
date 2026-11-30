@@ -31,8 +31,10 @@ namespace score::crypto::daemon::provider::openssl
 ///
 /// Checks metadata only, not the native key, its permissions or its owner.
 /// @param agreement Catalog row naming the scheme, e.g. ECDH-P256.
-/// @param local_key Row of the local key handle, e.g. ECDSA-P256 or ECDSA-P256-SHA256.
-/// @return true when IsEcdhSupported(@p agreement) holds and @p local_key is an EC key row on the same curve.
+/// @param local_key Row of the local key handle, e.g. ECDSA-P256. A signature
+///        scheme row such as ECDSA-P256-SHA256 names no key and is refused.
+/// @return true when IsEcdhSupported(@p agreement) holds and @p local_key is an EC key row
+///         (not a signature scheme) on the same curve.
 [[nodiscard]] bool IsEcdhKeySupported(const ::score::crypto::AlgorithmDescriptor& agreement,
                                       const ::score::crypto::AlgorithmDescriptor& local_key) noexcept;
 
@@ -41,17 +43,20 @@ namespace score::crypto::daemon::provider::openssl
 /// The secret is the fixed-width X coordinate of the shared point (32, 48 or
 /// 66 bytes), leading zero bytes included. It is returned as a non-exportable
 /// SHARED-SECRET key owned by the returned handler; the caller registers it
-/// and hands out only a logical resource ID.
+/// and hands out only a logical resource ID. Of the requested permissions the
+/// secret keeps kDerive only, and it can never be exported.
 ///
 /// The peer key is decoded with ParseEcPublicKey() on the curve of the local
 /// key; the format defaults to kRaw. The local key must carry kAgree on its
 /// private half and passes OpenSSL parameter, private and pairwise checks
-/// before use. A peer key equal to the local public key is refused.
+/// before its first use. A peer key equal to the local public key is refused.
 /// @param provider_id Provider that owns @p request.private_key and the new secret.
 /// @param request Agreement request; its pointers are only read during the call.
+///        request.private_key_handler must be the handler that owns request.private_key.
 /// @return The secret's handler, or
 ///         - kInvalidArgument for a null/empty peer key, an empty agreement row,
-///           permissions outside kAll, a zero opaque_id or a peer key equal to the local key;
+///           permissions outside kAll, a zero opaque_id, a missing or foreign handler,
+///           a handler that does not own the key, or a peer key equal to the local key;
 ///         - kUnsupportedOperation when a KDF is requested;
 ///         - kUnsupportedAlgorithm for an output row other than SHARED-SECRET, a row that
 ///           is not an ECDH agreement, or a local key row on another curve;

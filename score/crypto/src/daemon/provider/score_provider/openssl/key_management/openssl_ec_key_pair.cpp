@@ -134,11 +134,15 @@ EvpPkeyPtr BuildEcPublicKeyFromRawPoint(std::string_view group_name,
 /// The length must match the tag exactly, so truncated, padded and hybrid
 /// encodings fail before OpenSSL sees them. Decompression rejects an X that
 /// is not below the field prime or has no square root on the curve.
-/// @return The validated public key, or kInvalidFormat.
-/// @pre @p point is non-null and @p point_len is non-zero.
+/// @return The validated public key, or kInvalidFormat (also for a null or empty @p point).
 ::score::crypto::Expected<EvpPkeyPtr, ::score::crypto::daemon::common::DaemonErrorCode>
 ParseRawEcPoint(const EcGroup& group, const std::uint8_t* point, std::size_t point_len, std::string_view operation)
 {
+    if ((point == nullptr) || (point_len == 0U))
+    {
+        score::mw::log::LogError() << kLogPrefix << operation << ": empty point";
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
+    }
     const std::size_t uncompressed_len = 1U + (2U * group.field_size);
     const std::size_t compressed_len = 1U + group.field_size;
     const std::uint8_t tag = point[0];

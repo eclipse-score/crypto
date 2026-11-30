@@ -243,13 +243,14 @@ class OpenSslKeyAgreementTest : public ::testing::Test
         return m_factory->ImportKey(import);
     }
 
-    static km::KeyAgreeRequest MakeRequest(const km::ProviderKeyHandle& local,
+    static km::KeyAgreeRequest MakeRequest(const km::IKeyHandler::Sptr& local,
                                            std::string_view agreement,
                                            const Bytes& peer,
                                            Format format = Format::kRaw)
     {
         km::KeyAgreeRequest request{};
-        request.private_key = local;
+        request.private_key = local->GetHandle();
+        request.private_key_handler = local.get();
         request.agreement_algorithm = Row(agreement);
         request.peer_public_key = peer.data();
         request.peer_public_key_size = peer.size();
@@ -296,8 +297,7 @@ TEST(OpenSslKeyAgreementSupportTest, KeySupportRequiresAnEcKeyOnTheAgreementCurv
             EXPECT_EQ(openssl::IsEcdhKeySupported(Row(agreement.agreement_algorithm), Row(key.key_algorithm)),
                       agreement.key_algorithm == key.key_algorithm);
         }
-        EXPECT_TRUE(openssl::IsEcdhKeySupported(Row(agreement.agreement_algorithm), Row("ECDSA-P256-SHA256")) ==
-                    (agreement.key_algorithm == "ECDSA-P256"));
+        EXPECT_FALSE(openssl::IsEcdhKeySupported(Row(agreement.agreement_algorithm), Row("ECDSA-P256-SHA256")));
         EXPECT_FALSE(openssl::IsEcdhKeySupported(Row(agreement.agreement_algorithm), Row("RSA-2048")));
         EXPECT_FALSE(openssl::IsEcdhKeySupported(Row(agreement.agreement_algorithm), Row("Ed25519")));
         EXPECT_FALSE(openssl::IsEcdhKeySupported(Row(agreement.agreement_algorithm), Row("AES-256")));
@@ -350,7 +350,7 @@ class OpenSslEcdhKatTest : public OpenSslKeyAgreementTest, public ::testing::Wit
 
     Bytes Agree(const km::IKeyHandler::Sptr& local, const Bytes& peer)
     {
-        const auto result = m_factory->AgreeKey(MakeRequest(local->GetHandle(), GetParam().agreement_algorithm, peer));
+        const auto result = m_factory->AgreeKey(MakeRequest(local, GetParam().agreement_algorithm, peer));
         EXPECT_TRUE(result.has_value());
         return result.has_value() ? SecretBytes(result.value()) : Bytes{};
     }
@@ -392,7 +392,7 @@ TEST_P(OpenSslEcdhKatTest, DerPeerMatchesTheVector)
     OPENSSL_free(der_bytes);
 
     const auto result =
-        m_factory->AgreeKey(MakeRequest(initiator->GetHandle(), GetParam().agreement_algorithm, der, Format::kDer));
+        m_factory->AgreeKey(MakeRequest(initiator, GetParam().agreement_algorithm, der, Format::kDer));
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(SecretBytes(result.value()), FromHex(GetParam().girx));
 }
@@ -417,7 +417,7 @@ TEST_F(OpenSslKeyAgreementTest, P521SecretKeepsTheLeadingZeroOfTheFieldElement)
     const auto& kat = kRfc5903Vectors[2];
     const auto gix = FromHex(kat.gix);
     const auto agreement =
-        m_factory->AgreeKey(MakeRequest(local.value()->GetHandle(), "ECDH-P521", Uncompressed(gix, FromHex(kat.giy))));
+        m_factory->AgreeKey(MakeRequest(local.value(), "ECDH-P521", Uncompressed(gix, FromHex(kat.giy))));
     ASSERT_TRUE(agreement.has_value());
     const auto secret = SecretBytes(agreement.value());
     ASSERT_EQ(secret.size(), 66U);
@@ -441,7 +441,7 @@ class OpenSslEcdhValidationTest : public OpenSslKeyAgreementTest, public ::testi
         return m_factory->GenerateKey(generate);
     }
 
-    km::KeyAgreeRequest MakeRequest(const km::ProviderKeyHandle& local, const Bytes& peer, Format format = Format::kRaw)
+    km::KeyAgreeRequest MakeRequest(const km::IKeyHandler::Sptr& local, const Bytes& peer, Format format = Format::kRaw)
     {
         return OpenSslKeyAgreementTest::MakeRequest(local, GetParam().agreement_algorithm, peer, format);
     }
@@ -485,7 +485,7 @@ TEST_P(OpenSslEcdhValidationTest, BothPartiesDeriveTheSameOwnedRawSecret)
     ASSERT_TRUE(local_public.has_value());
     ASSERT_EQ(peer.value().bytes.size(), GetParam().raw_size);
 
-    auto request = MakeRequest(local.value()->GetHandle(), peer.value().bytes);
+    auto request = MakeRequest(local.value(), peer.value().bytes);
     request.public_key_format.reset();  // Omitted format must default to raw.
     const auto decoded = Parse(peer.value().bytes);
     ASSERT_TRUE(decoded.has_value());
@@ -493,7 +493,7 @@ TEST_P(OpenSslEcdhValidationTest, BothPartiesDeriveTheSameOwnedRawSecret)
     const auto agreement = m_factory->AgreeKey(request);
     ASSERT_TRUE(agreement.has_value());
 
-    const auto reverse_request = MakeRequest(remote.value()->GetHandle(), local_public.value().bytes);
+    const auto reverse_request = MakeRequest(remote.value(), local_public.value().bytes);
     const auto reverse_agreement = m_factory->AgreeKey(reverse_request);
     ASSERT_TRUE(reverse_agreement.has_value());
 
@@ -514,7 +514,7 @@ TEST_P(OpenSslEcdhValidationTest, BothPartiesDeriveTheSameOwnedRawSecret)
     EXPECT_EQ(secret->GetPkey(), nullptr);
     const auto denied_export = secret->Export();
     ASSERT_FALSE(denied_export.has_value());
-    EXPECT_EQ(denied_export.error(), Error::kKeyOperationNotPermitted);
+    EXPECT_EQ(denied_export.error(), Error::kKeyNotExportable);
 
     // Neither public-key export route may turn a shared-secret handle into raw output.
     EXPECT_FALSE(m_factory->ExportKey(handle, Format::kRaw).has_value());
@@ -565,11 +565,11 @@ TEST_P(OpenSslEcdhValidationTest, DerRawAndCompressedPeersProduceTheSameSecret)
     auto local = GenerateAgreementKey();
     ASSERT_TRUE(local.has_value());
 
-    const auto raw_secret = m_factory->AgreeKey(MakeRequest(local.value()->GetHandle(), point));
+    const auto raw_secret = m_factory->AgreeKey(MakeRequest(local.value(), point));
     ASSERT_TRUE(raw_secret.has_value());
-    const auto compressed_secret = m_factory->AgreeKey(MakeRequest(local.value()->GetHandle(), compressed));
+    const auto compressed_secret = m_factory->AgreeKey(MakeRequest(local.value(), compressed));
     ASSERT_TRUE(compressed_secret.has_value());
-    auto der_request = MakeRequest(local.value()->GetHandle(), der, Format::kDer);
+    auto der_request = MakeRequest(local.value(), der, Format::kDer);
     der_request.output_algorithm = Row("SHARED-SECRET");
     const auto der_secret = m_factory->AgreeKey(der_request);
     ASSERT_TRUE(der_secret.has_value());
@@ -583,7 +583,7 @@ TEST_P(OpenSslEcdhValidationTest, DerRawAndCompressedPeersProduceTheSameSecret)
 TEST_P(OpenSslEcdhValidationTest, RejectsKdfAndNonRawOutputDescriptors)
 {
     PrepareLocalAndPeer();
-    auto request = MakeRequest(m_local->GetHandle(), m_peer);
+    auto request = MakeRequest(m_local, m_peer);
     request.kdf = score::crypto::KdfParameters{};
     const auto kdf = m_factory->AgreeKey(request);
     ASSERT_FALSE(kdf.has_value());
@@ -616,7 +616,7 @@ TEST_P(OpenSslEcdhValidationTest, RejectsKdfAndNonRawOutputDescriptors)
 TEST_P(OpenSslEcdhValidationTest, RejectsMissingOrWrongCategoryAgreementRows)
 {
     PrepareLocalAndPeer();
-    auto request = MakeRequest(m_local->GetHandle(), m_peer);
+    auto request = MakeRequest(m_local, m_peer);
     request.agreement_algorithm = score::crypto::AlgorithmDescriptor{};
     auto result = m_factory->AgreeKey(request);
     ASSERT_FALSE(result.has_value());
@@ -635,7 +635,7 @@ TEST_P(OpenSslEcdhValidationTest, RejectsInvalidProviderPermissionsAndLocalCurve
 {
     PrepareLocalAndPeer();
     const auto original = m_local->GetHandle();
-    auto request = MakeRequest(original, m_peer);
+    auto request = MakeRequest(m_local, m_peer);
     request.private_key.provider_id = common::kInvalidProviderId;
     auto result = m_factory->AgreeKey(request);
     ASSERT_FALSE(result.has_value());
@@ -692,7 +692,7 @@ TEST_P(OpenSslEcdhValidationTest, RejectsAPeerKeyEqualToTheLocalKey)
     ASSERT_TRUE(local.has_value());
     const auto own = m_factory->ExportKey(local.value()->GetHandle(), Format::kRaw);
     ASSERT_TRUE(own.has_value());
-    const auto result = m_factory->AgreeKey(MakeRequest(local.value()->GetHandle(), own.value().bytes));
+    const auto result = m_factory->AgreeKey(MakeRequest(local.value(), own.value().bytes));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kInvalidArgument);
 }
@@ -702,7 +702,7 @@ TEST_P(OpenSslEcdhValidationTest, RejectsPeerOnAnotherCurve)
     PrepareLocalAndPeer();
     const auto& other = GetParam().key_algorithm == "ECDSA-P256" ? kEcdhTestCurves[1] : kEcdhTestCurves[0];
     const auto other_der = ReadVector(other.public_der_path);
-    const auto result = m_factory->AgreeKey(MakeRequest(m_local->GetHandle(), other_der, Format::kDer));
+    const auto result = m_factory->AgreeKey(MakeRequest(m_local, other_der, Format::kDer));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kIncompatibleKeyType);
 }
@@ -777,7 +777,7 @@ TEST_P(OpenSslEcdhValidationTest, CompressedPeerRejectsWrongLengthsTagsAndInvali
     EXPECT_EQ(beyond_prime.error(), Error::kInvalidFormat);
 
     // A compressed peer that fails decoding is also refused by AgreeKey.
-    const auto agreement = m_factory->AgreeKey(MakeRequest(m_local->GetHandle(), too_large));
+    const auto agreement = m_factory->AgreeKey(MakeRequest(m_local, too_large));
     ASSERT_FALSE(agreement.has_value());
     EXPECT_EQ(agreement.error(), Error::kInvalidFormat);
 }
@@ -885,18 +885,18 @@ TEST_P(OpenSslEcdhValidationTest, PeerDecoderChecksInputFormatAndCurveBeforeDeco
 TEST_P(OpenSslEcdhValidationTest, AgreeKeyRejectsUnsupportedPeerFormatsAndEmptyPeers)
 {
     PrepareLocalAndPeer();
-    auto request = MakeRequest(m_local->GetHandle(), m_peer, Format::kPem);
+    auto request = MakeRequest(m_local, m_peer, Format::kPem);
     auto result = m_factory->AgreeKey(request);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kInvalidFormat);
 
-    request = MakeRequest(m_local->GetHandle(), m_peer);
+    request = MakeRequest(m_local, m_peer);
     request.peer_public_key = nullptr;
     result = m_factory->AgreeKey(request);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kInvalidArgument);
 
-    request = MakeRequest(m_local->GetHandle(), m_peer);
+    request = MakeRequest(m_local, m_peer);
     request.peer_public_key_size = 0U;
     result = m_factory->AgreeKey(request);
     ASSERT_FALSE(result.has_value());
@@ -904,7 +904,7 @@ TEST_P(OpenSslEcdhValidationTest, AgreeKeyRejectsUnsupportedPeerFormatsAndEmptyP
 
     // DER bytes announced as raw are not a SEC1 point.
     const auto der = ReadVector(GetParam().public_der_path);
-    result = m_factory->AgreeKey(MakeRequest(m_local->GetHandle(), der, Format::kRaw));
+    result = m_factory->AgreeKey(MakeRequest(m_local, der, Format::kRaw));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kInvalidFormat);
 }
@@ -930,7 +930,7 @@ TEST_F(OpenSslKeyAgreementTest, CorruptLocalKeyWithMismatchedPublicPointFailsAgr
     const auto local = Import("ECDSA-P256", corrupt, Permission::kAgree);
     ASSERT_TRUE(local.has_value()) << "import performs no pairwise check";
     const auto peer = Uncompressed(FromHex(kat.gix), FromHex(kat.giy));
-    const auto result = m_factory->AgreeKey(MakeRequest(local.value()->GetHandle(), "ECDH-P256", peer));
+    const auto result = m_factory->AgreeKey(MakeRequest(local.value(), "ECDH-P256", peer));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kKeyAgreementFailed);
 }
@@ -943,7 +943,7 @@ TEST_F(OpenSslKeyAgreementTest, PublicOnlyLocalKeyCannotAgree)
     const auto& kat = kRfc5903Vectors[0];
     const auto peer = Uncompressed(FromHex(kat.grx), FromHex(kat.gry));
 
-    auto request = MakeRequest(local.value()->GetHandle(), "ECDH-P256", peer);
+    auto request = MakeRequest(local.value(), "ECDH-P256", peer);
     auto result = m_factory->AgreeKey(request);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kKeyOperationNotPermitted);
@@ -967,10 +967,10 @@ TEST_F(OpenSslKeyAgreementTest, NativeKeyOfAnotherFamilyIsRejected)
         const auto key = m_factory->GenerateKey(generate);
         ASSERT_TRUE(key.has_value()) << family;
 
-        auto forged = key.value()->GetHandle();
-        forged.algorithm = Row("ECDSA-P256");
-        forged.permissions = Permission::kAgree;
-        const auto result = m_factory->AgreeKey(MakeRequest(forged, "ECDH-P256", peer));
+        auto request = MakeRequest(key.value(), "ECDH-P256", peer);
+        request.private_key.algorithm = Row("ECDSA-P256");
+        request.private_key.permissions = Permission::kAgree;
+        const auto result = m_factory->AgreeKey(request);
         ASSERT_FALSE(result.has_value()) << family;
         EXPECT_EQ(result.error(), Error::kIncompatibleKeyType) << family;
     }
@@ -988,4 +988,146 @@ TEST_F(OpenSslKeyAgreementTest, AgreementRowsAreNotKeyRows)
     const auto imported = Import("ECDH-P256", ReadP256Pkcs8Der(), Permission::kAgree);
     ASSERT_FALSE(imported.has_value());
     EXPECT_EQ(imported.error(), Error::kUnsupportedAlgorithm);
+}
+
+// ============================================================================
+// Secret permissions, handler ownership and validation cache
+// ============================================================================
+
+class OpenSslKeyAgreementOwnershipTest : public OpenSslKeyAgreementTest
+{
+  protected:
+    void SetUp() override
+    {
+        OpenSslKeyAgreementTest::SetUp();
+        m_local = Generate(*m_factory);
+        const auto remote = Generate(*m_factory);
+        ASSERT_NE(m_local, nullptr);
+        ASSERT_NE(remote, nullptr);
+        const auto peer = m_factory->ExportKey(remote->GetHandle(), Format::kRaw);
+        ASSERT_TRUE(peer.has_value());
+        m_peer = peer.value().bytes;
+    }
+
+    static km::IKeyHandler::Sptr Generate(openssl::OpenSslKeyFactory& factory)
+    {
+        km::KeyGenerationRequest generate{};
+        generate.algorithm = Row("ECDSA-P256");
+        generate.permissions = Permission::kAgree;
+        generate.public_key_permissions = Permission::kExport;
+        auto key = factory.GenerateKey(generate);
+        EXPECT_TRUE(key.has_value());
+        return key.has_value() ? key.value() : nullptr;
+    }
+
+    km::IKeyHandler::Sptr m_local;
+    Bytes m_peer;
+};
+
+TEST_F(OpenSslKeyAgreementOwnershipTest, SecretKeepsOnlyDeriveAndIsNeverExportable)
+{
+    auto request = MakeRequest(m_local, "ECDH-P256", m_peer);
+    request.permissions = Permission::kAll;
+    const auto agreement = m_factory->AgreeKey(request);
+    ASSERT_TRUE(agreement.has_value());
+    EXPECT_EQ(agreement.value()->GetHandle().permissions, Permission::kDerive);
+    const auto exported = std::static_pointer_cast<openssl::OpenSslKeyHandler>(agreement.value())->Export();
+    ASSERT_FALSE(exported.has_value());
+    EXPECT_EQ(exported.error(), Error::kKeyNotExportable);
+
+    request.permissions = Permission::kExport | Permission::kEncrypt;
+    const auto restricted = m_factory->AgreeKey(request);
+    ASSERT_TRUE(restricted.has_value());
+    EXPECT_EQ(restricted.value()->GetHandle().permissions, Permission::kNone);
+}
+
+TEST_F(OpenSslKeyAgreementOwnershipTest, RejectsMissingForeignAndNonOwningHandlers)
+{
+    auto request = MakeRequest(m_local, "ECDH-P256", m_peer);
+    request.private_key_handler = nullptr;
+    auto result = m_factory->AgreeKey(request);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kInvalidArgument);
+
+    // A handler of this provider that owns another key.
+    const auto other = Generate(*m_factory);
+    ASSERT_NE(other, nullptr);
+    request.private_key_handler = other.get();
+    result = m_factory->AgreeKey(request);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kInvalidArgument);
+
+    // A handler issued by another provider.
+    openssl::OpenSslKeyFactory foreign_factory{static_cast<common::ProviderId>(kProviderId + 1U)};
+    const auto foreign = Generate(foreign_factory);
+    ASSERT_NE(foreign, nullptr);
+    request.private_key_handler = foreign.get();
+    result = m_factory->AgreeKey(request);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kInvalidArgument);
+
+    // A released handler no longer owns the key its handle names.
+    request.private_key_handler = m_local.get();
+    ASSERT_TRUE(m_local->Release().has_value());
+    result = m_factory->AgreeKey(request);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kInvalidArgument);
+}
+
+TEST_F(OpenSslKeyAgreementOwnershipTest, LocalKeyIsValidatedOnceAndReusedForLaterAgreements)
+{
+    const auto local = std::static_pointer_cast<openssl::OpenSslKeyHandler>(m_local);
+    EXPECT_FALSE(local->IsAgreementKeyValidated());
+    const auto first = m_factory->AgreeKey(MakeRequest(m_local, "ECDH-P256", m_peer));
+    ASSERT_TRUE(first.has_value());
+    EXPECT_TRUE(local->IsAgreementKeyValidated());
+    const auto second = m_factory->AgreeKey(MakeRequest(m_local, "ECDH-P256", m_peer));
+    ASSERT_TRUE(second.has_value());
+    EXPECT_EQ(SecretBytes(first.value()), SecretBytes(second.value()));
+
+    // The cache never skips the curve check of the request metadata.
+    auto request = MakeRequest(m_local, "ECDH-P384", m_peer);
+    request.private_key.algorithm = Row("ECDSA-P384");
+    const auto mismatch = m_factory->AgreeKey(request);
+    ASSERT_FALSE(mismatch.has_value());
+    EXPECT_EQ(mismatch.error(), Error::kIncompatibleKeyType);
+}
+
+TEST_F(OpenSslKeyAgreementTest, FailedLocalKeyValidationIsNotCached)
+{
+    const auto spki = ReadP256SpkiDer();
+    const auto local = Import("ECDSA-P256", spki, Permission::kAgree);
+    ASSERT_TRUE(local.has_value());
+    const auto& kat = kRfc5903Vectors[0];
+    const auto peer = Uncompressed(FromHex(kat.grx), FromHex(kat.gry));
+    auto request = MakeRequest(local.value(), "ECDH-P256", peer);
+    request.private_key.permissions = Permission::kAgree;
+    for (int attempt{0}; attempt < 2; ++attempt)
+    {
+        const auto result = m_factory->AgreeKey(request);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), Error::kKeyAgreementFailed);
+    }
+    EXPECT_FALSE(std::static_pointer_cast<openssl::OpenSslKeyHandler>(local.value())->IsAgreementKeyValidated());
+}
+
+TEST_F(OpenSslKeyAgreementTest, RawPointImportRejectsNullAndEmptyInput)
+{
+    const Bytes point{0x04U};
+    km::KeyImportRequest import{};
+    import.algorithm = Row("ECDSA-P256");
+    import.format = Format::kRaw;
+    import.permissions = Permission::kVerify;
+
+    import.key_data = nullptr;
+    import.key_data_size = point.size();
+    auto result = openssl::ImportEcKey(kProviderId, import);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kInvalidFormat);
+
+    import.key_data = point.data();
+    import.key_data_size = 0U;
+    result = openssl::ImportEcKey(kProviderId, import);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kInvalidFormat);
 }

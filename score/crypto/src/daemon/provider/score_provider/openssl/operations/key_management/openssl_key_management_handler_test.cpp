@@ -40,9 +40,12 @@
 #include "score/crypto/types/key.hpp"
 
 #include <gtest/gtest.h>
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -558,6 +561,111 @@ TEST_F(KeyManagementHandlerTest, AgreeKeyRejectsInvalidRequestsWithSpecificError
     result = execute(AgreeParams(local_id, "ECDH-P384", derive, malformed));
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat);
+}
+
+// ============================================================================
+// Releasing a key while an operation uses it
+// ============================================================================
+
+namespace
+{
+/// Runs @p operation and @p release on two threads that start together.
+template <typename Operation, typename Release>
+void RunConcurrently(Operation operation, Release release)
+{
+    std::atomic<bool> go{false};
+    std::thread operation_thread{[&go, &operation]() {
+        while (!go.load())
+        {
+            std::this_thread::yield();
+        }
+        operation();
+    }};
+    std::thread release_thread{[&go, &release]() {
+        while (!go.load())
+        {
+            std::this_thread::yield();
+        }
+        release();
+    }};
+    go.store(true);
+    operation_thread.join();
+    release_thread.join();
+}
+}  // namespace
+
+TEST_F(KeyManagementHandlerTest, AgreeKeyRacingLocalKeyReleaseSucceedsOrSeesNoKey)
+{
+    using Permission = score::crypto::KeyOperationPermission;
+    km::KeyGenerationRequest remote_request{};
+    remote_request.algorithm = score::crypto::GetAlgorithmDescriptor("ECDSA-P256").value();
+    remote_request.permissions = Permission::kAgree;
+    remote_request.public_key_permissions = Permission::kExport;
+    const auto remote = m_km_handler->GenerateKey(remote_request);
+    ASSERT_TRUE(remote.has_value());
+    const auto peer = m_km_handler->ExportKey(remote.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    ASSERT_TRUE(peer.has_value());
+
+    const crypto_executor::KeyMgmtExecutionContext context{
+        .provider_id = kProviderId, .client_id = kAllowedClient, .context_node_id = m_parent_id};
+    crypto_executor::KeyManagementExecutor agreer{m_km_handler, m_slot_handler, m_service};
+    crypto_executor::KeyManagementExecutor releaser{m_km_handler, m_slot_handler, m_service};
+    constexpr int kRounds{50};
+    for (int round{0}; round < kRounds; ++round)
+    {
+        SCOPED_TRACE(round);
+        common::RequestParameters generate;
+        generate.push_back(std::string_view{"ECDSA-P256"});
+        generate.push_back(static_cast<std::uint32_t>(Permission::kAgree));
+        const auto generated =
+            m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_GENERATE}, generate);
+        ASSERT_TRUE(generated.has_value());
+        const auto local_id = std::get<std::uint64_t>(generated.value()[0U]);
+        // DataManager reuses freed node IDs, so check release through the handler lifetime.
+        std::weak_ptr<km::IKeyHandler> local_handler;
+        {
+            const auto local = m_service->ResolveKeyForOperation(kAllowedClient, local_id);
+            ASSERT_TRUE(local.has_value());
+            local_handler = local.value()->GetKeyHandler();
+        }
+        auto agree_request =
+            AgreeParams(local_id, "ECDH-P256", static_cast<std::uint32_t>(Permission::kDerive), peer.value().bytes);
+        common::RequestParameters release_request{local_id};
+        std::optional<common::DaemonErrorCode> agree_error;
+        std::uint64_t secret_id{0U};
+        bool released{false};
+        RunConcurrently(
+            [&]() {
+                const auto result = agreer.Execute(
+                    context, {common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_AGREE}, agree_request);
+                if (result.has_value())
+                {
+                    secret_id = std::get<std::uint64_t>(result.value()[0U]);
+                }
+                else
+                {
+                    agree_error = result.error();
+                }
+            },
+            [&]() {
+                released = releaser
+                               .Execute(context,
+                                        {common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_RELEASE},
+                                        release_request)
+                               .has_value();
+            });
+        EXPECT_TRUE(released);
+        EXPECT_TRUE(local_handler.expired());
+        if (agree_error.has_value())
+        {
+            EXPECT_EQ(agree_error.value(), common::DaemonErrorCode::kInvalidResourceId);
+            continue;
+        }
+        const auto secret = m_service->ResolveKeyForOperation(kAllowedClient, secret_id);
+        ASSERT_TRUE(secret.has_value());
+        EXPECT_EQ(secret.value()->GetHandle().algorithm.id, score::crypto::Algorithm::kSharedSecret);
+        EXPECT_EQ(secret.value()->GetHandle().key_size, 32U);
+    }
 }
 
 // ============================================================================

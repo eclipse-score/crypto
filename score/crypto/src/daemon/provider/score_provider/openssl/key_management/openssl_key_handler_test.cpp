@@ -1378,3 +1378,31 @@ TEST_F(OpenSslKeyHandlerTest, GetRawKeyBytes_ReleasedHandler_ReturnsNull)
     EXPECT_EQ(ptr, nullptr);
     EXPECT_EQ(out_size, 0U);
 }
+
+// ============================================================================
+// Shared-secret handlers: export
+// ============================================================================
+
+namespace
+{
+std::shared_ptr<openssl::OpenSslKeyHandler> MakeSharedSecret(score::crypto::KeyOperationPermission permissions)
+{
+    std::vector<std::uint8_t> secret(32U, 0x5AU);
+    km::ProviderKeyHandle handle{};
+    handle.provider_id = kProviderId;
+    handle.algorithm = Row("SHARED-SECRET");
+    handle.key_size = secret.size();
+    handle.permissions = permissions;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    handle.opaque_id = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(secret.data()));
+    return std::make_shared<openssl::OpenSslKeyHandler>(std::move(secret), handle);
+}
+}  // namespace
+
+TEST_F(OpenSslKeyHandlerTest, Export_SharedSecret_IsNeverExportable)
+{
+    const auto secret = MakeSharedSecret(score::crypto::KeyOperationPermission::kAll);
+    const auto exported = secret->Export();
+    ASSERT_FALSE(exported.has_value());
+    EXPECT_EQ(exported.error(), common::DaemonErrorCode::kKeyNotExportable);
+}
