@@ -73,8 +73,9 @@ class ICertificateObject : public ICryptoObject
     /// @brief Returns the notAfter validity timestamp (seconds since Unix epoch).
     virtual int64_t GetNotAfter() const noexcept = 0;
 
-    /// @brief Returns the public key algorithm identifier.
-    /// @return Algorithm string (e.g., "RSA-2048", "ECDSA-P256", "ML-DSA-65")
+    /// @brief Returns the algorithm of the certificate's public key.
+    /// @return Algorithm name (e.g., "RSA-2048", "ECDSA-P256", "Ed25519"); empty when the key's algorithm has no
+    /// algorithm identifier in this API.
     virtual AlgorithmId GetPublicKeyAlgorithm() const noexcept = 0;
 
     /// @brief Returns the certificate serial number as an uppercase hex string (e.g., "01ABCDEF").

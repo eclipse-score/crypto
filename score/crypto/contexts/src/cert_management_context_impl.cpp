@@ -71,6 +71,17 @@ CryptoErrorCode GetResponseError(const proto::ControlResponseValidator& validato
     return validator.getOperationError().value_or(fallback);
 }
 
+constexpr bool IsCertSlotId(const CryptoResourceId& id) noexcept
+{
+    return id.type == ResourceType::kCertSlot;
+}
+
+// True for a certificate source: a certificate, or a certificate slot whose stored certificate is used.
+constexpr bool IsCertificateSourceId(const CryptoResourceId& id) noexcept
+{
+    return (id.type == ResourceType::kCertificate) || IsCertSlotId(id);
+}
+
 }  // namespace
 
 // ===========================================================================
@@ -329,6 +340,14 @@ score::Result<std::vector<CryptoResourceGuard>> CertManagementContextImpl::Parse
 score::Result<std::monostate> CertManagementContextImpl::SaveCertificate(const CryptoResourceId& cert,
                                                                          const CryptoResourceId& target_slot)
 {
+    if (!IsCertificateSourceId(cert) || !IsCertSlotId(target_slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "SaveCertificate requires a certificate or certificate slot, and a target slot")};
+    }
+
     // Request: [0]=slot_node_id (uint64), [1]=cert_node_id (uint64)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_SAVE};
     auto req = proto::ControlRequestBuilder()
@@ -356,6 +375,14 @@ score::Result<std::monostate> CertManagementContextImpl::SaveCertificate(const C
 score::Result<std::monostate> CertManagementContextImpl::SaveCertificateWithCrl(const CryptoResourceId& cert,
                                                                                 const CryptoResourceId& target_slot)
 {
+    if (!IsCertificateSourceId(cert) || !IsCertSlotId(target_slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "SaveCertificateWithCrl requires a certificate or certificate slot, and a target slot")};
+    }
+
     // Request: [0]=slot_node_id (uint64), [1]=cert_node_id (uint64), [2]=with_crl (uint8)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_SAVE};
     auto req = proto::ControlRequestBuilder()
@@ -388,6 +415,14 @@ score::Result<std::monostate> CertManagementContextImpl::SaveCertificateWithCrl(
 score::Result<std::size_t> CertManagementContextImpl::GetCertificateExportSize(const CryptoResourceId& cert,
                                                                                FormatType format)
 {
+    if (!IsCertificateSourceId(cert))
+    {
+        return score::Result<std::size_t>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument,
+                      "GetCertificateExportSize requires a certificate or certificate slot")};
+    }
+
     // Request: [0]=cert_node_id (uint64), [1]=format (uint8)
     // Response: [0][0]=uint64 size
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_GET_EXPORT_SIZE};
@@ -425,6 +460,13 @@ score::Result<std::size_t> CertManagementContextImpl::ExportCertificate(const Cr
                                                                         FormatType format,
                                                                         score::cpp::span<uint8_t> output)
 {
+    if (!IsCertificateSourceId(cert))
+    {
+        return score::Result<std::size_t>{score::unexpect,
+                                          MakeError(CryptoErrorCode::kInvalidArgument,
+                                                    "ExportCertificate requires a certificate or certificate slot")};
+    }
+
     // Request: [0]=cert_node_id (uint64), [1]=format (uint8), [2]=output buffer
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_EXPORT};
     proto::OperationRequestBuilder builder;
@@ -549,6 +591,13 @@ score::Result<std::size_t> CertManagementContextImpl::ConvertCertificateFormat(s
 
 score::Result<std::monostate> CertManagementContextImpl::ClearCertificate(const CryptoResourceId& slot)
 {
+    if (!IsCertSlotId(slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument, "ClearCertificate requires a certificate slot")};
+    }
+
     // Request: [0]=slot_node_id (uint64)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_CLEAR};
     auto req =
@@ -571,7 +620,7 @@ score::Result<std::monostate> CertManagementContextImpl::ClearCertificate(const 
 
 score::Result<CryptoResourceGuard> CertManagementContextImpl::LoadCertificate(const CryptoResourceId& slot)
 {
-    if (slot.type != ResourceType::kCertSlot)
+    if (!IsCertSlotId(slot))
     {
         return score::Result<CryptoResourceGuard>{
             score::unexpect,
@@ -632,6 +681,12 @@ score::Result<std::monostate> CertManagementContextImpl::ImportCrl(score::cpp::s
                                                                    FormatType format,
                                                                    const CryptoResourceId& issuer_cert)
 {
+    if (issuer_cert.type != ResourceType::kCertificate)
+    {
+        return score::Result<std::monostate>{
+            score::unexpect, MakeError(CryptoErrorCode::kInvalidArgument, "ImportCrl requires a certificate")};
+    }
+
     // Request: [0]=certificate_node_id (uint64), [1]=format (uint8), [2]=CRL bytes
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CRL_IMPORT};
     proto::OperationRequestBuilder builder;
@@ -665,6 +720,13 @@ score::Result<std::monostate> CertManagementContextImpl::ImportCrlToSlot(score::
                                                                          FormatType format,
                                                                          const CryptoResourceId& cert_slot)
 {
+    if (!IsCertSlotId(cert_slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument, "ImportCrlToSlot requires a certificate slot")};
+    }
+
     // Request: [0]=slot_node_id (uint64), [1]=format (uint8), [2]=CRL bytes
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CRL_IMPORT_TO_SLOT};
     proto::OperationRequestBuilder builder;
@@ -696,6 +758,12 @@ score::Result<std::monostate> CertManagementContextImpl::ImportCrlToSlot(score::
 
 score::Result<std::monostate> CertManagementContextImpl::DeleteCrl(const CryptoResourceId& cert_slot)
 {
+    if (!IsCertSlotId(cert_slot))
+    {
+        return score::Result<std::monostate>{
+            score::unexpect, MakeError(CryptoErrorCode::kInvalidArgument, "DeleteCrl requires a certificate slot")};
+    }
+
     // Request: [0]=slot_node_id (uint64)
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CRL_DELETE};
     auto req = proto::ControlRequestBuilder()

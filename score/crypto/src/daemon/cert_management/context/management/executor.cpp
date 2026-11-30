@@ -706,9 +706,8 @@ Response CertManagementExecutor::HandleCrlImportToSlot(const CertExecutionContex
     auto issuer = slot_manager->LoadCertificate(slot.value(), ctx.client_id, &issuer_revision);
     if (!issuer.has_value())
     {
-        score::mw::log::LogError() << kLogPrefix
-                                   << "HandleCrlImportToSlot: slot has no certificate to validate against";
-        return score::crypto::make_unexpected(Error::kInvalidArgument);
+        score::mw::log::LogError() << kLogPrefix << "HandleCrlImportToSlot: loading the slot's certificate failed";
+        return score::crypto::make_unexpected(issuer.error());
     }
 
     auto crl = ValidateCrlAgainstIssuer(*m_cert_parser, *issuer.value(), crl_import.crl_bytes, crl_import.format);
