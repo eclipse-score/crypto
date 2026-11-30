@@ -357,36 +357,13 @@ Response CertManagementExecutor::HandleSave(const CertExecutionContext& ctx, com
     std::optional<CrlData> crl;
     if (with_crl)
     {
-        auto resolved = m_service->ResolveCrlData(ctx.client_id, cert_node.value());
+        auto resolved =
+            ResolveCrlIssuedBy(*m_service, *m_cert_parser, ctx.client_id, cert_node.value(), *certificate.value());
         if (!resolved.has_value())
         {
             return score::crypto::make_unexpected(resolved.error());
         }
-        if (resolved.value())
-        {
-            // A source slot may hold a CRL of a certificate that replaced the one being saved.
-            const auto& source = *resolved.value();
-            auto validated = ValidateCrlAgainstIssuer(
-                *m_cert_parser,
-                *certificate.value(),
-                score::crypto::span<const std::uint8_t>{source.bytes.data(), source.bytes.size()},
-                source.format);
-            if (validated.has_value())
-            {
-                crl = std::move(validated.value());
-            }
-            // A failure to perform the check, as opposed to a mismatch, fails the save.
-            else if (validated.error() == Error::kInternalError)
-            {
-                return score::crypto::make_unexpected(validated.error());
-            }
-            else
-            {
-                score::mw::log::LogInfo() << kLogPrefix
-                                          << "HandleSave: the CRL to propagate was not issued by the certificate; "
-                                             "saving the certificate without a CRL";
-            }
-        }
+        crl = std::move(resolved.value());
     }
 
     // The stored certificate's revision ties the propagated CRL to that certificate.

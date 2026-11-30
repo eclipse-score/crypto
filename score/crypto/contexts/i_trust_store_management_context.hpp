@@ -73,13 +73,14 @@ class ITrustStoreManagementContext : public IContext
     virtual score::Result<std::monostate> AddCertificateToTrustStore(const CryptoResourceId& trust_store,
                                                                      const CryptoResourceId& cert) = 0;
 
-    /// @brief Adds a certificate and propagates its associated CRL.
+    /// @brief Adds a certificate to a persistent trust store together with its CRL, if it has one.
+    ///
+    /// The certificate's CRL is its session-scoped CRL (see `ICertificateManagementContext::ImportCrl`),
+    /// otherwise the CRL of the slot it comes from. A CRL not issued by the certificate is not added.
+    ///
     /// @param trust_store Handle to the trust store (type = kCertificateTrustStore)
     /// @param cert        Handle to the certificate to add (type = kCertificate or kCertSlot)
-    /// The CRL is resolved daemon-side from the certificate resource's
-    ///                    session-scoped CRL association (see
-    ///                    `ICertificateManagementContext::ImportCrl`) or, failing that,
-    ///                    from the source slot's persistent CRL — no raw bytes are passed here.
+    /// @return std::monostate on success, error if the trust store cannot be updated
     virtual score::Result<std::monostate> AddCertificateToTrustStoreWithCrl(const CryptoResourceId& trust_store,
                                                                             const CryptoResourceId& cert) = 0;
 

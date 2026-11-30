@@ -18,7 +18,9 @@
 #include "score/mw/log/logging.h"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
+#include <utility>
 
 namespace score::crypto::daemon::cert_management
 {
@@ -55,6 +57,42 @@ score::crypto::Expected<CrlData, common::DaemonErrorCode> ValidateCrlAgainstIssu
     }
     crl.metadata = metadata.value();
     return crl;
+}
+
+score::crypto::Expected<std::optional<CrlData>, common::DaemonErrorCode> ResolveCrlIssuedBy(
+    CertManagementService& service,
+    provider::cert_management::ICertParser& parser,
+    data_manager::ClientId client_id,
+    data_manager::DataNodeId cert_node_id,
+    const CertObject& certificate)
+{
+    const auto resolved = service.ResolveCrlData(client_id, cert_node_id);
+    if (!resolved.has_value())
+    {
+        return score::crypto::make_unexpected(resolved.error());
+    }
+    if (!resolved.value())
+    {
+        return std::optional<CrlData>{};
+    }
+
+    const auto& source = *resolved.value();
+    auto validated =
+        ValidateCrlAgainstIssuer(parser,
+                                 certificate,
+                                 score::crypto::span<const std::uint8_t>{source.bytes.data(), source.bytes.size()},
+                                 source.format);
+    if (validated.has_value())
+    {
+        return std::optional<CrlData>{std::move(validated.value())};
+    }
+    // A failure to perform the check, as opposed to a mismatch, is reported.
+    if (validated.error() == common::DaemonErrorCode::kInternalError)
+    {
+        return score::crypto::make_unexpected(validated.error());
+    }
+    score::mw::log::LogInfo() << kLogPrefix << "The certificate's CRL was not issued by it and is treated as absent";
+    return std::optional<CrlData>{};
 }
 
 }  // namespace score::crypto::daemon::cert_management

@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -136,6 +137,7 @@ Response TrustStoreManagementExecutor::Execute(const CertExecutionContext& ctx,
 //   request[0] = trust-store node id (uint64)
 //   request[1] = certificate node id (uint64)
 //   request[2] = with_crl flag (uint8, optional; non-zero attaches the certificate's CRL)
+// A CRL the certificate did not issue is treated as absent, and the certificate is added without a CRL.
 Response TrustStoreManagementExecutor::HandleAddMember(const CertExecutionContext& ctx,
                                                        common::RequestParameters& request) const
 {
@@ -172,12 +174,16 @@ Response TrustStoreManagementExecutor::HandleAddMember(const CertExecutionContex
         }
         if (with_crl.value() != 0U)
         {
-            auto resolved = m_service->ResolveCrlData(ctx.client_id, cert_node.value());
+            auto resolved =
+                ResolveCrlIssuedBy(*m_service, *m_cert_parser, ctx.client_id, cert_node.value(), *cert.value());
             if (!resolved.has_value())
             {
                 return score::crypto::make_unexpected(resolved.error());
             }
-            crl = resolved.value();
+            if (resolved.value().has_value())
+            {
+                crl = std::make_shared<const CrlData>(std::move(resolved.value().value()));
+            }
         }
     }
 
@@ -421,7 +427,9 @@ Response TrustStoreManagementExecutor::HandleImportCrlForMember(const CertExecut
         return score::crypto::make_unexpected(slot.error());
     }
 
-    const auto issuer = m_service->GetSlotManager()->LoadCertificate(slot.value(), ctx.client_id);
+    // The issuer's revision ties the CRL to the certificate it is validated against.
+    CertificateRevision issuer_revision{};
+    const auto issuer = m_service->GetSlotManager()->LoadCertificate(slot.value(), ctx.client_id, &issuer_revision);
     if (!issuer.has_value())
     {
         return score::crypto::make_unexpected(issuer.error());
@@ -435,7 +443,7 @@ Response TrustStoreManagementExecutor::HandleImportCrlForMember(const CertExecut
     }
 
     const auto result = m_service->GetTrustStoreManager()->StoreCrlForMember(
-        trust_store.value(), slot.value(), crl.value(), ctx.client_id);
+        trust_store.value(), slot.value(), crl.value(), issuer_revision, ctx.client_id);
     if (!result.has_value())
     {
         return score::crypto::make_unexpected(result.error());

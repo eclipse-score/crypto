@@ -1565,8 +1565,9 @@ TEST_F(TrustStoreManagerTest, StoreCrlForMember_WritesToExclusiveSlot)
     ts_cfg.members.push_back(
         cert::TrustStoreMemberConfig{"empty-anchor", cert::TrustStoreMemberKind::kExclusiveMutable});
 
+    auto slot_manager = MakeSlotManager(registry);
     cert::TrustStoreManager manager;
-    ASSERT_TRUE(manager.Load({ts_cfg}, registry, MakeSlotManager(registry)).has_value());
+    ASSERT_TRUE(manager.Load({ts_cfg}, registry, slot_manager).has_value());
 
     const auto ts_handle = manager.ResolveByName("mutable-store").value();
 
@@ -1580,7 +1581,8 @@ TEST_F(TrustStoreManagerTest, StoreCrlForMember_WritesToExclusiveSlot)
     const std::vector<std::uint8_t> crl{0xD0U, 0xD1U, 0xD2U};
     const cert::CrlData crl_data{crl, score::crypto::FormatType::kDer};
 
-    ASSERT_TRUE(manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, kClientA).has_value());
+    const auto revision = slot_manager->GetCertificateRevisionForTrustStore(slot_handle);
+    ASSERT_TRUE(manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, revision, kClientA).has_value());
 
     // Verify persistence: fresh handler must read the CRL.
     const auto cfg = MakeSlotConfig("empty-anchor", m_empty_slot_kv);
@@ -1630,7 +1632,8 @@ TEST_F(TrustStoreManagerTest, ExclusiveMemberCrlWrites_AreVisibleThroughSlotMana
 
     const std::vector<std::uint8_t> crl{0xD0U, 0xD1U, 0xD2U};
     const cert::CrlData crl_data{crl, score::crypto::FormatType::kDer};
-    ASSERT_TRUE(manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, kClientA).has_value());
+    const auto revision = slot_manager->GetCertificateRevisionForTrustStore(slot_handle);
+    ASSERT_TRUE(manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, revision, kClientA).has_value());
     const auto after_import = slot_manager->HasCrl(slot_handle, kClientA);
     ASSERT_TRUE(after_import.has_value());
     EXPECT_TRUE(*after_import);
@@ -1652,8 +1655,9 @@ TEST_F(TrustStoreManagerTest, StoreCrlForMember_DeniesUnauthorizedWriter)
     ts_cfg.members.push_back(
         cert::TrustStoreMemberConfig{"empty-anchor", cert::TrustStoreMemberKind::kExclusiveMutable});
 
+    auto slot_manager = MakeSlotManager(registry);
     cert::TrustStoreManager manager;
-    ASSERT_TRUE(manager.Load({ts_cfg}, registry, MakeSlotManager(registry)).has_value());
+    ASSERT_TRUE(manager.Load({ts_cfg}, registry, slot_manager).has_value());
     const auto ts_handle = manager.ResolveByName("mutable-store").value();
 
     auto cert = ParseCert(m_root_cert);
@@ -1663,10 +1667,58 @@ TEST_F(TrustStoreManagerTest, StoreCrlForMember_DeniesUnauthorizedWriter)
     const std::vector<std::uint8_t> crl{0xD0U, 0xD1U, 0xD2U};
     const cert::CrlData crl_data{crl, score::crypto::FormatType::kDer};
     const auto unauthorized = static_cast<dm::ClientId>(1ULL << 32U) | 3U;
-    const auto result = manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, unauthorized);
+    const auto revision = slot_manager->GetCertificateRevisionForTrustStore(slot_handle);
+    const auto result = manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, revision, unauthorized);
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), Error::kAccessDenied);
+}
+
+TEST_F(TrustStoreManagerTest, StoreCrlForMember_CertificateRewrittenSinceValidation_IsRefused)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_management__persistence");
+    RecordProperty("Description",
+                   "Refuses to store a member CRL validated against a certificate that the trust store has since "
+                   "rewritten in the member slot, and leaves the slot without a CRL.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    auto registry = std::make_shared<cert::CertSlotRegistry>();
+    const auto slot_handle = registry->RegisterSlot(MakeSlotConfig("empty-anchor", m_empty_slot_kv));
+
+    cert::TrustStoreConfig ts_cfg;
+    ts_cfg.store_name = "mutable-store";
+    ts_cfg.access_policy.allowed_write_uids = {0U};
+    ts_cfg.members.push_back(
+        cert::TrustStoreMemberConfig{"empty-anchor", cert::TrustStoreMemberKind::kExclusiveMutable});
+
+    auto slot_manager = MakeSlotManager(registry);
+    cert::TrustStoreManager manager;
+    ASSERT_TRUE(manager.Load({ts_cfg}, registry, slot_manager).has_value());
+    const auto ts_handle = manager.ResolveByName("mutable-store").value();
+
+    const auto cert = ParseCert(m_root_cert);
+    ASSERT_NE(cert, nullptr);
+    ASSERT_TRUE(manager.AddMember(ts_handle, cert, kClientA).has_value());
+
+    // The CRL is validated against the member's certificate ...
+    const auto validated_revision = slot_manager->GetCertificateRevisionForTrustStore(slot_handle);
+
+    // ... which the trust store removes and writes again before the CRL is stored.
+    const auto fingerprint_span = cert->GetFingerprint();
+    const std::vector<std::uint8_t> fingerprint{fingerprint_span.begin(), fingerprint_span.end()};
+    ASSERT_TRUE(manager.RemoveMember(ts_handle, fingerprint, kClientA).has_value());
+    ASSERT_TRUE(manager.AddMember(ts_handle, cert, kClientA).has_value());
+
+    const std::vector<std::uint8_t> crl{0xD0U, 0xD1U, 0xD2U};
+    const cert::CrlData crl_data{crl, score::crypto::FormatType::kDer};
+    const auto result = manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, validated_revision, kClientA);
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kResourceBusy);
+    const auto has_crl = slot_manager->HasCrl(slot_handle, kClientA);
+    ASSERT_TRUE(has_crl.has_value());
+    EXPECT_FALSE(has_crl.value());
 }
 
 // ---------------------------------------------------------------------------
@@ -1751,15 +1803,17 @@ TEST_F(TrustStoreManagerTest, StoreCrlForMember_SharedStaticSlot_ReturnsUnsuppor
     ts_cfg.access_policy.allowed_write_uids = {0U};
     ts_cfg.members.push_back(cert::TrustStoreMemberConfig{"root-anchor", cert::TrustStoreMemberKind::kSharedStatic});
 
+    auto slot_manager = MakeSlotManager(registry);
     cert::TrustStoreManager manager;
-    ASSERT_TRUE(manager.Load({ts_cfg}, registry, MakeSlotManager(registry)).has_value());
+    ASSERT_TRUE(manager.Load({ts_cfg}, registry, slot_manager).has_value());
 
     const auto ts_handle = manager.ResolveByName("shared-store").value();
 
     const std::vector<std::uint8_t> crl{0x01U, 0x02U, 0x03U};
     const cert::CrlData crl_data{crl, score::crypto::FormatType::kDer};
 
-    const auto result = manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, kClientA);
+    const auto revision = slot_manager->GetCertificateRevisionForTrustStore(slot_handle);
+    const auto result = manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, revision, kClientA);
     EXPECT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), score::crypto::daemon::common::DaemonErrorCode::kUnsupportedOperation);
 }
@@ -1822,7 +1876,8 @@ TEST_F(TrustStoreManagerTest, StoreCrlForMember_KeepsCachedCertificate)
 
     const std::vector<std::uint8_t> crl{0xD0U, 0xD1U, 0xD2U};
     const cert::CrlData crl_data{crl, score::crypto::FormatType::kDer};
-    ASSERT_TRUE(manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, kClientA).has_value());
+    const auto revision = slot_manager->GetCertificateRevisionForTrustStore(slot_handle);
+    ASSERT_TRUE(manager.StoreCrlForMember(ts_handle, slot_handle, crl_data, revision, kClientA).has_value());
 
     const auto second = slot_manager->LoadCertificate(slot_handle, kClientA);
     ASSERT_TRUE(second.has_value());

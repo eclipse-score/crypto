@@ -85,7 +85,7 @@ class TrustStoreManagementExecutor final
         const CertExecutionContext& ctx,
         common::RequestParameters& request) const;
 
-    provider::cert_management::ICertParser::Sptr m_cert_parser;  ///< Validates imported member CRLs.
+    provider::cert_management::ICertParser::Sptr m_cert_parser;  ///< Validates the CRLs stored for members.
     CertManagementService::Sptr m_service;                       ///< Owns the trust stores, slots, and nodes.
 };
 

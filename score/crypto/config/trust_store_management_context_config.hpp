@@ -24,9 +24,8 @@ namespace crypto
 
 /// @brief Configuration for trust-store management context creation.
 ///
-/// Provider selection is optional. Trust-store management uses the
-/// certificate-management provider capability and the CERT:TRUST_STORE
-/// context type.
+/// The context is served by the daemon's certificate management, not by a
+/// provider, so a provider or provider type set here is not used.
 struct TrustStoreManagementContextConfig : public BaseContextConfig
 {
     TrustStoreManagementContextConfig& SetProvider(const CryptoResourceId& prov) noexcept

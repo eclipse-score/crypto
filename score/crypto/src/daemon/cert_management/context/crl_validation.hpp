@@ -16,10 +16,13 @@
 #ifndef SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_CONTEXT_CRL_VALIDATION_HPP
 #define SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_CONTEXT_CRL_VALIDATION_HPP
 
+#include "score/crypto/src/daemon/cert_management/core/cert_management_service.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_object.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_types.hpp"
 #include "score/crypto/src/daemon/common/types.hpp"
 #include "score/crypto/src/daemon/provider/cert_management/i_cert_parser.hpp"
+
+#include <optional>
 
 namespace score::crypto::daemon::cert_management
 {
@@ -40,6 +43,27 @@ score::crypto::Expected<CrlData, common::DaemonErrorCode> ValidateCrlAgainstIssu
     const CertObject& issuer,
     score::crypto::span<const std::uint8_t> crl_bytes,
     score::crypto::FormatType crl_format);
+
+/// @brief Resolve the CRL of a certificate and validate it against that certificate, for a write that carries the
+/// certificate together with its CRL.
+///
+/// The CRL is the certificate's session CRL, otherwise the CRL of the slot the certificate was loaded from or of the
+/// slot node itself. That slot may since hold another certificate and its CRL, so a CRL the certificate did not issue
+/// is treated as absent.
+///
+/// @param service Resolves the certificate node's CRL.
+/// @param parser CRL validator.
+/// @param client_id Client that owns the certificate node.
+/// @param cert_node_id Certificate or certificate-slot node of @p certificate.
+/// @param certificate Certificate the CRL must have been issued by.
+/// @return The validated CRL; std::nullopt when the certificate has no CRL or the CRL was not issued by it;
+/// kInternalError if the check cannot be performed; or the error resolving the CRL.
+score::crypto::Expected<std::optional<CrlData>, common::DaemonErrorCode> ResolveCrlIssuedBy(
+    CertManagementService& service,
+    provider::cert_management::ICertParser& parser,
+    data_manager::ClientId client_id,
+    data_manager::DataNodeId cert_node_id,
+    const CertObject& certificate);
 
 }  // namespace score::crypto::daemon::cert_management
 
