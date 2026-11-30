@@ -350,11 +350,132 @@ score::Result<std::monostate> KeyManagementContextImpl::DeriveKey(const CryptoRe
         score::unexpect, MakeError(CryptoErrorCode::kUnsupportedOperation, "DeriveKey not yet implemented")};
 }
 
-score::Result<CryptoResourceGuard> KeyManagementContextImpl::AgreeKey(const AgreeKeyParams& /*params*/)
+score::Result<CryptoResourceGuard> KeyManagementContextImpl::AgreeKey(const AgreeKeyParams& params)
 {
-    score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: AgreeKey not yet implemented";
-    return score::Result<CryptoResourceGuard>{
-        score::unexpect, MakeError(CryptoErrorCode::kUnsupportedOperation, "AgreeKey not yet implemented")};
+    if ((params.peer_public_key.data() == nullptr) || params.peer_public_key.empty())
+    {
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: AgreeKey called with empty peer_public_key";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument, "AgreeKey called with empty peer_public_key")};
+    }
+    if (params.agreement_algorithm.empty())
+    {
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: AgreeKey called with empty agreement_algorithm";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument, "AgreeKey called with empty agreement_algorithm")};
+    }
+    if ((params.private_key.id == 0U) || (params.private_key.type != ResourceType::kKey))
+    {
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: AgreeKey called with invalid private_key";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect, MakeError(CryptoErrorCode::kInvalidArgument, "AgreeKey called with invalid private_key")};
+    }
+    if (params.kdf.has_value() != params.derived_key_algorithm.has_value())
+    {
+        score::mw::log::LogError()
+            << "[API][KeyMgmtContextImpl] ERROR: AgreeKey requires kdf and derived_key_algorithm together";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument, "AgreeKey requires kdf and derived_key_algorithm together")};
+    }
+    if (params.derived_key_algorithm.has_value() && params.derived_key_algorithm.value().empty())
+    {
+        score::mw::log::LogError()
+            << "[API][KeyMgmtContextImpl] ERROR: AgreeKey called with empty derived_key_algorithm";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kInvalidArgument, "AgreeKey called with empty derived_key_algorithm")};
+    }
+
+    auto validation_result = params.Validate();
+    if (!validation_result.has_value())
+    {
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: AgreeKey parameter validation failed";
+        return score::Result<CryptoResourceGuard>{score::unexpect, validation_result.error()};
+    }
+
+    if (params.kdf.has_value() || params.derived_key_algorithm.has_value())
+    {
+        score::mw::log::LogError()
+            << "[API][KeyMgmtContextImpl] ERROR: AgreeKey with derived output not yet implemented";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kUnsupportedOperation, "AgreeKey with derived output not yet implemented")};
+    }
+    if (m_transcoder == nullptr)
+    {
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: AgreeKey requires a buffer transcoder";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "AgreeKey requires a buffer transcoder")};
+    }
+
+    proto::OperationRequestBuilder builder;
+    builder.operation({actors::OP_ACTOR_KEY_MANAGEMENT, keymgmt_ops::KEY_AGREE})
+        .with_in_val_uint64(params.private_key.id)
+        .with_in_string(params.agreement_algorithm)
+        .with_in_val_uint32(static_cast<std::uint32_t>(params.permissions))
+        .with_in_val_uint32(static_cast<std::uint32_t>(params.public_key_format.value_or(FormatType::kRaw)));
+
+    auto tspan_result = m_transcoder->Acquire(params.peer_public_key, /*is_output=*/false);
+    if (!tspan_result.has_value())
+    {
+        return score::Result<CryptoResourceGuard>{score::unexpect, tspan_result.error()};
+    }
+    TranscoderSpan tspan = std::move(tspan_result.value());
+    m_transcoder->AppendInputBuffer(builder, tspan);
+
+    auto builder_operation_res = builder.build();
+
+    if (!builder_operation_res.has_value())
+    {
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR: Failed to build KEY_AGREE request";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "Failed to build KEY_AGREE request")};
+    }
+
+    proto::ControlRequest control_req{};
+    control_req.operations = builder_operation_res.value();
+    control_req.data_node_id = m_context_id;
+    auto control_response_res = m_connection->SendRequest(control_req, m_operation_timeout);
+
+    auto validator = proto::ControlResponseValidator::FromResult(control_response_res);
+    validator.expectOperation({actors::OP_ACTOR_KEY_MANAGEMENT, keymgmt_ops::KEY_AGREE}).expectSuccess();
+
+    if (!validator.isValid())
+    {
+        score::mw::log::LogError() << "[API][KeyMgmtContextImpl] ERROR:" << validator.getError();
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect,
+            MakeError(validator.getOperationError().value_or(CryptoErrorCode::kOperationFailed),
+                      "KEY_AGREE daemon response invalid")};
+    }
+
+    // Extract the daemon-assigned shared-secret resource id from the response
+    auto resource_id_result = validator.getParameterAt<std::uint64_t>(0, 0);
+    if (!resource_id_result.has_value())
+    {
+        score::mw::log::LogError()
+            << "[API][KeyMgmtContextImpl] ERROR: KEY_AGREE response has invalid resource_id type";
+        return score::Result<CryptoResourceGuard>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kOperationFailed, "KEY_AGREE response has invalid resource_id type")};
+    }
+
+    CryptoResourceId resource_id{};
+    resource_id.id = resource_id_result.value();
+    resource_id.type = ResourceType::kKey;
+    resource_id.persistence = ResourcePersistence::kEphemeral;
+
+    // Extract optional provider id from response (param 0, index 1)
+    auto provider_result = validator.getParameterAt<std::uint16_t>(0, 1);
+    if (provider_result.has_value())
+    {
+        resource_id.primary_provider = provider_result.value();
+    }
+
+    return CryptoResourceGuardFactory::Make(m_release_callback, resource_id);
 }
 
 score::Result<std::monostate> KeyManagementContextImpl::AgreeKey(const CryptoResourceId& /*target_slot*/,

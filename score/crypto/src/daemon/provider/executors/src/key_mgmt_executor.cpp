@@ -22,6 +22,8 @@
 #include "score/mw/log/logging.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <variant>
 
@@ -84,6 +86,10 @@ Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorC
     if (action == km_ops::KEY_SLOT_INFO)
     {
         return HandleSlotInfo(ctx, request);
+    }
+    if (action == km_ops::KEY_AGREE)
+    {
+        return HandleAgree(ctx, request);
     }
 
     // PKCS#11-specific operations — stubs for future implementation.
@@ -527,6 +533,133 @@ KeyManagementExecutor::HandleSlotInfo(const KeyMgmtExecutionContext& ctx, common
     {
         output.push_back(info.compatible_providers.at(i));
     }
+    return output;
+}
+
+Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> KeyManagementExecutor::HandleAgree(
+    const KeyMgmtExecutionContext& ctx,
+    common::RequestParameters& request)
+{
+    using Error = common::DaemonErrorCode;
+    using Permission = score::crypto::KeyOperationPermission;
+
+    // Parameter layout:
+    //   request[0] = private-key id     (uint64_t,                 required, nonzero)
+    //   request[1] = agreement row      (string_view,              required; key-agreement catalog row)
+    //   request[2] = secret permissions (uint32_t,                 required, within kAll)
+    //   request[3] = peer key format    (uint32_t FormatType,      required; kRaw or kDer)
+    //   request[4] = peer public key    (span<const std::uint8_t>, required)
+    constexpr std::size_t kParameterCount{5U};
+    if (request.size() != kParameterCount)
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: expected exactly five parameters";
+        const auto error = request.size() < kParameterCount ? Error::kInsufficientParameters : Error::kInvalidArgument;
+        return score::crypto::make_unexpected(error);
+    }
+
+    auto private_key_id = km_parse::ExtractUint64(request, 0U);
+    if (!private_key_id.has_value())
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: invalid private-key id type";
+        return score::crypto::make_unexpected(private_key_id.error());
+    }
+    if (private_key_id.value() == 0U)
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: private-key id must be nonzero";
+        return score::crypto::make_unexpected(Error::kInvalidResourceId);
+    }
+
+    auto agreement_name = km_parse::ExtractAlgorithm(request, 1U);
+    if (!agreement_name.has_value())
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: invalid agreement algorithm";
+        return score::crypto::make_unexpected(agreement_name.error());
+    }
+    // Resolved once here: providers only ever see catalog rows.
+    const auto agreement_algorithm = ::score::crypto::GetAlgorithmDescriptor(agreement_name.value());
+    if (!agreement_algorithm.has_value() ||
+        (agreement_algorithm->category != ::score::crypto::AlgorithmCategory::kKeyAgreement))
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: not a key agreement algorithm";
+        return score::crypto::make_unexpected(Error::kUnsupportedAlgorithm);
+    }
+
+    const auto* permissions = std::get_if<std::uint32_t>(&request[2U]);
+    if ((permissions == nullptr) || ((*permissions & ~static_cast<std::uint32_t>(Permission::kAll)) != 0U))
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: invalid result permissions";
+        return score::crypto::make_unexpected(Error::kInvalidArgument);
+    }
+
+    auto format = km_parse::ExtractFormatOrDefault(request, 3U);
+    if (!format.has_value())
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: invalid peer public-key format";
+        return score::crypto::make_unexpected(format.error());
+    }
+
+    auto peer_public_key = km_parse::ExtractDataBuffer(request, 4U);
+    if (!peer_public_key.has_value())
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: invalid peer public-key buffer";
+        return score::crypto::make_unexpected(peer_public_key.error());
+    }
+
+    // Keep the owning entry alive while the provider uses its private-key handle.
+    auto entry_res = m_service->ResolveKeyForOperation(ctx.client_id, private_key_id.value());
+    if (!entry_res.has_value())
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: private-key resolution failed";
+        return score::crypto::make_unexpected(entry_res.error());
+    }
+    const auto& handle = entry_res.value()->GetHandle();
+    if (handle.provider_id != ctx.provider_id)
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: private-key provider does not match context provider";
+        return score::crypto::make_unexpected(Error::kCrossProviderIncompatible);
+    }
+    if (!handle.is_asymmetric)
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: key must be asymmetric";
+        return score::crypto::make_unexpected(Error::kIncompatibleKeyType);
+    }
+    const auto granted_permissions = key_management::GrantedPermissionsFor(handle, Permission::kAgree);
+    if (!score::crypto::HasPermission(granted_permissions, Permission::kAgree))
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: key agreement is not permitted";
+        return score::crypto::make_unexpected(Error::kKeyOperationNotPermitted);
+    }
+
+    key_management::KeyAgreeRequest agree_req{};
+    agree_req.private_key = handle;
+    agree_req.agreement_algorithm = agreement_algorithm.value();
+    agree_req.permissions = static_cast<Permission>(*permissions);
+    agree_req.public_key_format = format.value();
+    agree_req.peer_public_key = peer_public_key.value().data();
+    agree_req.peer_public_key_size = peer_public_key.value().size();
+
+    // Provider-specific: perform key agreement. The returned IKeyHandler owns the material.
+    auto agree_result = m_factory->AgreeKey(agree_req);
+    if (!agree_result.has_value())
+    {
+        score::mw::log::LogError() << LOG_PREFIX << "HandleAgree: AgreeKey failed";
+        return score::crypto::make_unexpected(agree_result.error());
+    }
+
+    // Orchestration: transfer handler ownership to the DataManager.
+    // On failure the IKeyHandler destructor cleans up key material automatically.
+    auto node_id_result = m_service->RegisterKeyMaterial({ctx.client_id, ctx.context_node_id, ctx.provider_id},
+                                                         std::move(agree_result.value()));
+    if (!node_id_result.has_value())
+    {
+        return score::crypto::make_unexpected(
+            score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
+    }
+
+    common::ResponseParameters output;
+    output.push_back(static_cast<std::uint64_t>(node_id_result.value().node_id));
+    // Return the numeric provider ID assigned by ProviderManager
+    output.push_back(static_cast<std::uint16_t>(ctx.provider_id));
     return output;
 }
 

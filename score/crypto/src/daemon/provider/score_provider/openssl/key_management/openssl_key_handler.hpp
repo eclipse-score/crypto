@@ -47,7 +47,7 @@ using EvpPkeyPtr = std::unique_ptr<evp_pkey_st, EvpPkeyDeleter>;
 ///
 /// Two shapes are supported, distinguished by ProviderKeyHandle::is_asymmetric:
 ///
-///   - **Symmetric** (AES, HMAC): a heap-allocated byte buffer. Crypto operation
+///   - **Byte material** (AES, HMAC, raw shared secret): a heap-allocated byte buffer. Crypto operation
 ///     handlers (MAC, cipher) downcast the IKeyHandler to this type and call
 ///     GetRawKeyBytes() for direct access.
 ///   - **Asymmetric** (ECDSA): an owned EVP_PKEY holding the key pair. Sign and
@@ -59,7 +59,7 @@ using EvpPkeyPtr = std::unique_ptr<evp_pkey_st, EvpPkeyDeleter>;
 class OpenSslKeyHandler final : public key_management::IKeyHandler
 {
   public:
-    /// Constructs a symmetric key handler taking ownership of @p key_bytes.
+    /// Constructs a byte-material handler taking ownership of @p key_bytes.
     OpenSslKeyHandler(std::vector<std::uint8_t> key_bytes, const key_management::ProviderKeyHandle& handle) noexcept;
 
     /// Constructs an asymmetric key handler taking ownership of @p pkey.
@@ -87,7 +87,7 @@ class OpenSslKeyHandler final : public key_management::IKeyHandler
 
     [[nodiscard]] common::ProviderId GetProviderId() const noexcept override;
 
-    /// Direct access to managed symmetric key material without opaque_id round-trip.
+    /// Daemon-internal access to managed key/secret bytes without opaque_id round-trip.
     /// Returns nullptr for asymmetric keys or after Release().
     [[nodiscard]] const std::uint8_t* GetRawKeyBytes(std::size_t& out_size) const noexcept;
 

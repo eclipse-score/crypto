@@ -148,6 +148,15 @@ TEST(KeyCompatibilityTest, UnkeyedRowsFitNoKey)
     EXPECT_FALSE(Fits("ECDSA-P256", "ECDSA-P256", 32U));
 }
 
+TEST(KeyCompatibilityTest, KeyAgreementRowsBindNoContextKey)
+{
+    EXPECT_FALSE(Fits("ECDH-P256", "ECDSA-P256", 32U));
+    EXPECT_FALSE(Fits("ECDH-P384", "ECDSA-P384-SHA384", 48U));
+    EXPECT_FALSE(Fits("ECDH-P521", "ECDH-P521", 66U));
+    // An agreement row labels no key, so it serves no signature either.
+    EXPECT_FALSE(Fits("ECDSA-P256-SHA256", "ECDH-P256", 32U));
+}
+
 TEST(KeyCompatibilityTest, KeyWithoutKeyTypeFitsNothing)
 {
     EXPECT_FALSE(Fits("AES-256-CBC", "SHA256", 0U));

@@ -1,0 +1,97 @@
+@startuml
+title Proposed standalone ECDHE (secp384r1) sequence
+
+hide footbox
+skinparam sequenceMessageAlign center
+skinparam maxMessageSize 65
+scale max 2200*3000
+
+actor "Peer" as Peer
+
+box "Application process" #EAF2F8
+    participant "Application" as App
+    participant "KeyManagementContextImpl" as API
+end box
+
+box "Crypto daemon" #E8F5E9
+    participant "Key-management routing\nand service" as Daemon
+    participant "OpenSSL key factory" as Provider
+end box
+
+note over API, Daemon
+Regular key-management context is already created.
+Application-to-daemon operations use IPC.
+end note
+
+group 1. Prepare ephemeral key pair
+    App -> API : GenerateKey(P-384, agreement permission)
+    API -> Daemon : IPC: generate ephemeral key
+    Daemon -> Provider : GenerateKey(request)
+    Provider -> Provider : Generate ephemeral P-384 key pair
+    Provider --> Daemon : Private-key handler
+    Daemon -> Daemon : RegisterKeyMaterial(handler)
+    Daemon --> API : Private-key ID + provider ID
+    API --> App : CryptoResourceGuard(private key)
+
+    ref over App, Provider
+        Obtain the public half through the key-object API.
+        Export only the public key.
+    end ref
+end
+
+group 2. Exchange public keys
+    App -> Peer : Local ephemeral public key
+    Peer --> App : Peer ephemeral public key
+
+    note over Peer, App
+    The surrounding protocol must authenticate
+    the peer and bind the exchanged public keys.
+    ECDHE alone does not authenticate either party.
+    end note
+end
+
+group 3. Standalone key agreement
+    App -> API : AgreeKey(private-key ID,\npeer public key, ECDH/P-384,\nkdf omitted)
+    API -> API : Validate request parameters
+    API -> Daemon : IPC: agreement request\n(key ID + public data; no private bytes)
+
+    Daemon -> Daemon : Check caller authorization and key usage\nResolve private-key handler and provider
+    Daemon -> Provider : AgreeKey(resolved request)
+    Provider -> Provider : Validate peer public key and curve
+
+    alt Invalid key, incompatible curve, or agreement failure
+        Provider --> Daemon : Error
+        Daemon --> API : Error response
+        API --> App : Failed Result
+    else Agreement succeeds
+        Provider -> Provider : Compute shared secret Z\nKeep Z in protected key storage
+        Provider --> Daemon : Shared-secret key handler
+        Daemon -> Daemon : Register ephemeral secret\nDerivation-only; no export
+        Daemon --> API : Secret-key ID + provider ID
+        API --> App : CryptoResourceGuard(shared secret)
+    end
+end
+
+note over App, Provider
+The peer independently computes the same Z.
+Neither private key nor Z crosses application IPC.
+end note
+
+ref over App, Provider
+    Separate follow-up stages, after successful agreement:
+    X9.63-KDF(SHA-512) -> separate AES and HMAC key handles
+    -> AES-256-CBC + HMAC-SHA-512 (Encrypt-then-MAC).
+    Multi-key derivation/splitting needs an explicit design.
+end ref
+
+group 4. Release resources
+    App -> App : Destroy secret/private-key guards\nwhen no longer needed
+    API -> Daemon : IPC: KEY_RELEASE for each resource
+    Daemon -> Daemon : Release resource ownership
+    Daemon -> Provider : Destroy key handlers when unreferenced
+    Provider -> Provider : Securely clear secret/private material
+    Provider --> Daemon : Released
+    Daemon --> API : Release result
+end
+
+@enduml

@@ -102,9 +102,9 @@ struct ProviderKeyHandle
 // Request parameter structs
 // ---------------------------------------------------------------------------
 
-// Algorithm fields that name a key are catalog rows resolved once where the
-// request is decoded; a name the catalog does not know never reaches a
-// provider. Mechanism names (agreement, wrapping) stay strings.
+// Algorithm fields that name a key or an agreement scheme are catalog rows
+// resolved once where the request is decoded; a name the catalog does not know
+// never reaches a provider. Wrapping mechanism names stay strings.
 
 /// Parameters for ephemeral symmetric or asymmetric key generation.
 struct KeyGenerationRequest
@@ -152,11 +152,14 @@ struct KeyAgreeRequest
     ProviderKeyHandle private_key{};
     const std::uint8_t* peer_public_key{nullptr};
     std::size_t peer_public_key_size{0U};
-    /// Agreement mechanism (e.g., "ECDH", "X25519").
-    common::AlgorithmId agreement_algorithm{};
-    /// Algorithm of the agreed or derived output key.
+    /// Agreement scheme: a catalog row of category kKeyAgreement, e.g. ECDH-P256.
+    ::score::crypto::AlgorithmDescriptor agreement_algorithm{};
+    /// Algorithm of the agreed or derived output key. An empty descriptor selects
+    /// raw shared-secret material when no KDF is requested.
     ::score::crypto::AlgorithmDescriptor output_algorithm{};
-    /// @brief Format of the peer public key data. Defaults to raw/uncompressed.
+    /// @brief Format of the peer public key data; defaults to raw.
+    /// Raw is a SEC1 uncompressed (0x04) or compressed (0x02/0x03) point; DER is
+    /// a SubjectPublicKeyInfo on a named curve.
     std::optional<score::crypto::FormatType> public_key_format{std::nullopt};
     score::crypto::KeyOperationPermission permissions{score::crypto::KeyOperationPermission::kAll};
     /// Optional KDF for combined agree-then-derive (e.g., ECIES, TLS key exchange).

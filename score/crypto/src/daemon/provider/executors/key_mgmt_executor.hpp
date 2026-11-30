@@ -91,6 +91,10 @@ class KeyManagementExecutor final
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleSlotInfo(
         const KeyMgmtExecutionContext& ctx,
         common::RequestParameters& request);
+
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleAgree(
+        const KeyMgmtExecutionContext& ctx,
+        common::RequestParameters& request);
 };
 
 }  // namespace score::crypto::daemon::provider::crypto_executor

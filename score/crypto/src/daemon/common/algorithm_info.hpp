@@ -52,12 +52,15 @@ namespace score::crypto::daemon::common
 /// and MAC rows, and Ed25519. A signature scheme such as
 /// "RSA-PSS-2048-SHA256" or "ECDSA-P256-SHA256" names no key and yields
 /// std::nullopt, so it cannot be mistaken for a request for that many random
-/// bytes. For elliptic curves this is the byte length of one coordinate.
-/// @return key size in bytes, or std::nullopt if the row labels no key.
+/// bytes; so does a key agreement scheme such as "ECDH-P256". For elliptic
+/// curves this is the byte length of one coordinate.
+/// @return key size in bytes, or std::nullopt if the row labels no key or has no default key length.
 [[nodiscard]] inline constexpr std::optional<std::size_t> LookupKeySize(
     const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
 {
     if ((algorithm.key_type == ::score::crypto::KeyType::kNone) ||
+        (algorithm.id == ::score::crypto::Algorithm::kSharedSecret) ||
+        (algorithm.category == ::score::crypto::AlgorithmCategory::kKeyAgreement) ||
         ((algorithm.category == ::score::crypto::AlgorithmCategory::kSignature) &&
          (algorithm.key_type != ::score::crypto::KeyType::kEd25519)))
     {
