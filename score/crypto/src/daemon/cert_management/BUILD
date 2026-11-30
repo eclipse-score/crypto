@@ -186,6 +186,38 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "trust_store_executor_test",
+    srcs = ["context/trust_store/executor_test.cpp"],
+    data = [
+        "//score/tests/config:logging.json",
+        "//score/tests/test_vectors/certificate:basic",
+    ],
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":cert_management",
+        ":cert_management_context",
+        ":cert_management_daemon_headers",
+        ":cert_management_headers",
+        ":cert_management_internal_headers",
+        ":cert_management_operations",
+        ":cert_management_runtime_headers",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common/storage:kv_deployment",
+        "//score/crypto/src/daemon/config:config_types",
+        "//score/crypto/src/daemon/data_manager",
+        "//score/crypto/src/daemon/provider:provider_manager",
+        "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
+        "//score/crypto/src/daemon/provider/score_provider/openssl:openssl_cert_management_headers",
+        "//score/crypto/src/daemon/provider/score_provider/openssl:openssl_cert_parser_library",
+        "//score/tests/utility:utility",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "cert_object_response_builder",
     srcs = ["query/cert_object_response_builder.cpp"],
