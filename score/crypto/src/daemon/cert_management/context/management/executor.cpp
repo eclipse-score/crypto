@@ -72,6 +72,19 @@ score::crypto::Expected<score::crypto::span<const std::uint8_t>, Error> ExtractB
     return *value;
 }
 
+/// Copy a read-only byte buffer at index into daemon-owned memory. Request buffers can be client-writable, so input
+/// that is read more than once and retained, such as a certificate parsed and then stored, is read from a copy.
+score::crypto::Expected<std::vector<std::uint8_t>, Error> ExtractBytesCopy(const common::RequestParameters& request,
+                                                                           std::size_t index)
+{
+    const auto bytes = ExtractBytes(request, index);
+    if (!bytes.has_value())
+    {
+        return score::crypto::make_unexpected(bytes.error());
+    }
+    return std::vector<std::uint8_t>(bytes.value().begin(), bytes.value().end());
+}
+
 common::ResponseParameters OkResponse()
 {
     common::ResponseParameters out;
@@ -197,7 +210,7 @@ Response CertManagementExecutor::HandleParse(const CertExecutionContext& ctx, co
     {
         return score::crypto::make_unexpected(format.error());
     }
-    const auto bytes = ExtractBytes(request, 1U);
+    const auto bytes = ExtractBytesCopy(request, 1U);
     if (!bytes.has_value())
     {
         return score::crypto::make_unexpected(bytes.error());
@@ -234,7 +247,7 @@ Response CertManagementExecutor::HandleParseChain(const CertExecutionContext& ct
     {
         return score::crypto::make_unexpected(format.error());
     }
-    const auto bytes = ExtractBytes(request, 1U);
+    const auto bytes = ExtractBytesCopy(request, 1U);
     if (!bytes.has_value())
     {
         return score::crypto::make_unexpected(bytes.error());

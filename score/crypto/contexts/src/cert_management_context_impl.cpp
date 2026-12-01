@@ -29,7 +29,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -69,6 +71,16 @@ CryptoErrorCode GetResponseError(const proto::ControlResponseValidator& validato
                                  const CryptoErrorCode fallback = CryptoErrorCode::kOperationFailed) noexcept
 {
     return validator.getOperationError().value_or(fallback);
+}
+
+// A size or count from a response as std::size_t; empty when the value does not fit.
+constexpr std::optional<std::size_t> ToSize(const std::uint64_t value) noexcept
+{
+    if (value > std::numeric_limits<std::size_t>::max())
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::size_t>(value);
 }
 
 constexpr bool IsCertSlotId(const CryptoResourceId& id) noexcept
@@ -159,6 +171,12 @@ class CertManagementContextImpl::ReleaseCallbackImpl final : public IReleaseCall
 
     score::Result<std::monostate> ReleaseResource(const CryptoResourceId& id) noexcept override
     {
+        if (!m_connection)
+        {
+            return score::Result<std::monostate>{
+                score::unexpect,
+                MakeError(CryptoErrorCode::kOperationFailed, "Connection not initialized during CERT_RELEASE")};
+        }
         const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_MANAGEMENT, cm_ops::CERT_RELEASE};
         auto req = proto::ControlRequestBuilder()
                        .forDataNodeId(m_context_id)
@@ -302,16 +320,36 @@ score::Result<std::vector<CryptoResourceGuard>> CertManagementContextImpl::Parse
             score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "CERT_PARSE_CHAIN response missing count")};
     }
 
-    const std::size_t count = static_cast<std::size_t>(count_res.value());
+    const auto count_size = ToSize(count_res.value());
+    if (!count_size.has_value())
+    {
+        return score::Result<std::vector<CryptoResourceGuard>>{
+            score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "CERT_PARSE_CHAIN count not representable")};
+    }
+    const std::size_t count = count_size.value();
     constexpr std::size_t kFirstNodeIdIndex = 1U;
 
     // Every readable id gets a guard, so on a malformed response the guards release all nodes the response names.
+    // The loop is bounded by the entries present, not by the count. isParameterOfType() does not invalidate the
+    // validator, so an entry of the wrong type is skipped and later ids are still read.
     std::vector<CryptoResourceGuard> result{};
-    result.reserve(count);
     bool complete{true};
     for (std::size_t i = 0U; i < count; ++i)
     {
-        auto nid_res = validator.getParameterAt<std::uint64_t>(0, static_cast<int>(kFirstNodeIdIndex + i));
+        const std::size_t index = kFirstNodeIdIndex + i;
+        const auto is_id = validator.isParameterOfType<std::uint64_t>(0U, index);
+        if (!is_id.has_value())
+        {
+            // No entry at this index, so none follows.
+            complete = false;
+            break;
+        }
+        if (!is_id.value())
+        {
+            complete = false;
+            continue;
+        }
+        auto nid_res = validator.getParameterAt<std::uint64_t>(0U, index);
         if (!nid_res.has_value())
         {
             complete = false;
@@ -453,7 +491,14 @@ score::Result<std::size_t> CertManagementContextImpl::GetCertificateExportSize(c
             score::unexpect,
             MakeError(CryptoErrorCode::kOperationFailed, "CERT_GET_EXPORT_SIZE response missing size")};
     }
-    return static_cast<std::size_t>(size_res.value());
+    const auto size = ToSize(size_res.value());
+    if (!size.has_value())
+    {
+        return score::Result<std::size_t>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kOperationFailed, "CERT_GET_EXPORT_SIZE size not representable")};
+    }
+    return size.value();
 }
 
 score::Result<std::size_t> CertManagementContextImpl::ExportCertificate(const CryptoResourceId& cert,
@@ -539,7 +584,14 @@ score::Result<std::size_t> CertManagementContextImpl::GetConvertedCertificateSiz
             score::unexpect,
             MakeError(CryptoErrorCode::kOperationFailed, "CERT_GET_CONVERT_SIZE response missing size")};
     }
-    return static_cast<std::size_t>(size_res.value());
+    const auto size = ToSize(size_res.value());
+    if (!size.has_value())
+    {
+        return score::Result<std::size_t>{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kOperationFailed, "CERT_GET_CONVERT_SIZE size not representable")};
+    }
+    return size.value();
 }
 
 score::Result<std::size_t> CertManagementContextImpl::ConvertCertificateFormat(score::cpp::span<const uint8_t> input,

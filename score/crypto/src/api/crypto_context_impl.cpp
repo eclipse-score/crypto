@@ -69,6 +69,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -701,6 +702,12 @@ score::Result<std::unique_ptr<ICertificateObject>> CryptoContextImpl::GetCertifi
     {
         return ResultType{score::unexpect,
                           MakeError(CryptoErrorCode::kOperationFailed, "GetCertificateObject: response incomplete")};
+    }
+    if (spki_size.value() > std::numeric_limits<std::size_t>::max())
+    {
+        return ResultType{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kOperationFailed, "GetCertificateObject: public key size not representable")};
     }
 
     std::optional<CrlMetadata> crl_metadata{};

@@ -32,6 +32,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -196,6 +197,7 @@ class RecordingDataManager final : public dm::IDataManager
 
 // client_id layout: upper 32 bits = UID, lower 32 bits = PID. UID 0 matches the slots' writer and resource mappings.
 constexpr dm::ClientId kClient = 1ULL;
+constexpr auto kPem = score::crypto::FormatType::kPem;
 
 constexpr std::string_view kSourceSlot = "test/source";
 constexpr std::string_view kTargetSlot = "test/target";
@@ -228,6 +230,76 @@ score::cpp::span<const std::uint8_t> AsSpan(const std::vector<std::uint8_t>& byt
 {
     return score::cpp::span<const std::uint8_t>{bytes.data(), bytes.size()};
 }
+
+bool SameBytes(score::crypto::span<const std::uint8_t> left, score::crypto::span<const std::uint8_t> right)
+{
+    return std::equal(left.begin(), left.end(), right.begin(), right.end());
+}
+
+// Parser that overwrites the client's request buffer at the start of each parse, as a client writing to its shared
+// memory during the call would, then records whether its own input still holds the original bytes and parses it.
+class ClientWritingParser final : public score::crypto::daemon::provider::cert_management::ICertParser
+{
+  public:
+    ClientWritingParser(std::shared_ptr<ICertParser> parser, std::vector<std::uint8_t>& client_buffer)
+        : m_parser{std::move(parser)}, m_client_buffer{client_buffer}, m_original{client_buffer}
+    {
+    }
+
+    score::crypto::Expected<cert::CertObject::Sptr, common::DaemonErrorCode>
+    ParseCertificate(const std::uint8_t* bytes, std::size_t size, score::crypto::FormatType format) override
+    {
+        OverwriteClientBuffer();
+        RecordInput(bytes, size);
+        return m_parser->ParseCertificate(bytes, size, format);
+    }
+
+    score::crypto::Expected<std::vector<cert::CertObject::Sptr>, common::DaemonErrorCode>
+    ParseCertificates(const std::uint8_t* bytes, std::size_t size, score::crypto::FormatType format) override
+    {
+        OverwriteClientBuffer();
+        RecordInput(bytes, size);
+        return m_parser->ParseCertificates(bytes, size, format);
+    }
+
+    score::crypto::Expected<std::vector<std::uint8_t>, common::DaemonErrorCode> EncodeCertificate(
+        const cert::CertObject& certificate,
+        score::crypto::FormatType format) override
+    {
+        return m_parser->EncodeCertificate(certificate, format);
+    }
+
+    score::crypto::Expected<score::crypto::CrlMetadata, common::DaemonErrorCode> ValidateCrl(
+        const cert::CrlData& crl,
+        const std::uint8_t* issuer,
+        std::size_t issuer_size,
+        score::crypto::FormatType issuer_format) override
+    {
+        return m_parser->ValidateCrl(crl, issuer, issuer_size, issuer_format);
+    }
+
+    bool InputUnchanged() const noexcept
+    {
+        return m_input_unchanged;
+    }
+
+  private:
+    void OverwriteClientBuffer()
+    {
+        std::fill(m_client_buffer.begin(), m_client_buffer.end(), std::uint8_t{0x00U});
+    }
+
+    void RecordInput(const std::uint8_t* bytes, std::size_t size)
+    {
+        m_input_unchanged = (bytes != nullptr) && (size == m_original.size()) &&
+                            std::equal(m_original.begin(), m_original.end(), bytes);
+    }
+
+    std::shared_ptr<ICertParser> m_parser;
+    std::vector<std::uint8_t>& m_client_buffer;
+    const std::vector<std::uint8_t> m_original;
+    bool m_input_unchanged{false};
+};
 
 // Common fixture: a source slot holding certificate.pem, an empty target slot, and the executor over them.
 class CertManagementExecutorTest : public ::testing::Test
@@ -506,6 +578,84 @@ TEST_F(CertManagementExecutorTest, CrlImportToSlot_EmptySlot_ReportsTheSlotAsEmp
     ASSERT_FALSE(response.has_value());
     EXPECT_EQ(response.error(), common::DaemonErrorCode::kKeySlotEmpty);
     EXPECT_FALSE(SlotHasCrl(m_target_slot));
+}
+
+// ---------------------------------------------------------------------------
+// Certificate input in client memory
+// ---------------------------------------------------------------------------
+
+TEST_F(CertManagementExecutorTest, Parse_ClientBufferOverwrittenDuringParse_RegistersTheOriginalCertificate)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_management__parse");
+    RecordProperty("Description",
+                   "Parses certificate input from daemon-owned memory, so a client overwriting its request buffer "
+                   "during the parse leaves the registered certificate's bytes and metadata from the original input.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    const auto expected = m_parser->ParseCertificate(m_certificate.data(), m_certificate.size(), kPem);
+    ASSERT_TRUE(expected.has_value());
+    auto client_buffer = m_certificate;
+    auto parser = std::make_shared<ClientWritingParser>(m_parser, client_buffer);
+    cert::CertManagementExecutor executor{parser, m_service};
+    common::OperationIdentifier operation{};
+    operation.operationAction = cm_ops::CERT_PARSE;
+    common::RequestParameters request{static_cast<std::uint8_t>(kPem), AsSpan(client_buffer)};
+
+    const auto response = executor.Execute(m_ctx, operation, request);
+
+    EXPECT_TRUE(parser->InputUnchanged());
+    ASSERT_TRUE(response.has_value());
+    const auto registered = m_service->ResolveCertObject(kClient, std::get<std::uint64_t>(response.value().at(0U)));
+    ASSERT_TRUE(registered.has_value());
+    EXPECT_TRUE(SameBytes(registered.value()->GetRawBytes(), AsSpan(m_certificate)));
+    EXPECT_TRUE(SameBytes(registered.value()->GetFingerprint(), expected.value()->GetFingerprint()));
+}
+
+TEST_F(CertManagementExecutorTest, ParseChain_ClientBufferOverwrittenDuringParse_RegistersTheOriginalCertificates)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_management__parse");
+    RecordProperty("Description",
+                   "Parses a DER certificate sequence from daemon-owned memory, so a client overwriting its request "
+                   "buffer during the parse leaves each registered certificate's bytes and metadata from the original "
+                   "input.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    std::vector<std::uint8_t> der_sequence;
+    for (const auto* pem : {&m_certificate, &m_certificate_updated})
+    {
+        const auto parsed = m_parser->ParseCertificate(pem->data(), pem->size(), kPem);
+        ASSERT_TRUE(parsed.has_value());
+        const auto der = m_parser->EncodeCertificate(*parsed.value(), score::crypto::FormatType::kDer);
+        ASSERT_TRUE(der.has_value());
+        der_sequence.insert(der_sequence.end(), der.value().begin(), der.value().end());
+    }
+    const auto expected =
+        m_parser->ParseCertificates(der_sequence.data(), der_sequence.size(), score::crypto::FormatType::kDer);
+    ASSERT_TRUE(expected.has_value());
+    ASSERT_EQ(expected.value().size(), 2U);
+    auto client_buffer = der_sequence;
+    auto parser = std::make_shared<ClientWritingParser>(m_parser, client_buffer);
+    cert::CertManagementExecutor executor{parser, m_service};
+    common::OperationIdentifier operation{};
+    operation.operationAction = cm_ops::CERT_PARSE_CHAIN;
+    common::RequestParameters request{static_cast<std::uint8_t>(score::crypto::FormatType::kDer),
+                                      AsSpan(client_buffer)};
+
+    const auto response = executor.Execute(m_ctx, operation, request);
+
+    EXPECT_TRUE(parser->InputUnchanged());
+    ASSERT_TRUE(response.has_value());
+    ASSERT_EQ(std::get<std::uint64_t>(response.value().at(0U)), expected.value().size());
+    for (std::size_t i = 0U; i < expected.value().size(); ++i)
+    {
+        const auto node = std::get<std::uint64_t>(response.value().at(1U + i));
+        const auto registered = m_service->ResolveCertObject(kClient, node);
+        ASSERT_TRUE(registered.has_value());
+        EXPECT_TRUE(SameBytes(registered.value()->GetRawBytes(), expected.value()[i]->GetRawBytes()));
+        EXPECT_TRUE(SameBytes(registered.value()->GetFingerprint(), expected.value()[i]->GetFingerprint()));
+    }
 }
 
 }  // namespace

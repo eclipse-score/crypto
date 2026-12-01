@@ -44,7 +44,7 @@ class CertManagementContextImpl final : public ICertificateManagementContext
 {
   public:
     /// @brief Constructs a certificate management context bound to an existing daemon-side context.
-    /// @param connection Shared connection for IPC communication
+    /// @param connection Shared connection for IPC communication. Must be non-null.
     /// @param context_id Daemon-assigned context identifier (from CTX_CREATE response)
     /// @param transcoder Buffer-routing abstraction for certificate and CRL data
     /// @param operation_timeout Maximum duration for each IPC request, including the daemon-side context close

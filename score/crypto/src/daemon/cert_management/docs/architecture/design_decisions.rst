@@ -382,6 +382,11 @@ deferred. The ``AccessPolicy`` type is defined in
 ``cert_management/interfaces/access_policy.hpp`` and is composed into both
 ``CertSlotConfig`` and ``TrustStoreConfig``.
 
+Creating a certificate-management context is not restricted; any connected
+client can create one, as for other context types. Operations on a client's own
+certificates and session-scoped CRLs need no permission. Persistent slots and
+trust stores are protected by their access policy.
+
 Enforcement points:
 
 .. list-table::

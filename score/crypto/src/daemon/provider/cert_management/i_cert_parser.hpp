@@ -38,6 +38,9 @@ namespace score::crypto::daemon::provider::cert_management
 /// management export. All other cert operations (verification, CSR generation,
 /// and public-key extraction) are performed inside certificate context handlers
 /// created by ICryptoHandlerFactory.
+///
+/// An implementation may read its input more than once. A caller that retains the result passes memory that does
+/// not change during the call.
 class ICertParser
 {
   public:
