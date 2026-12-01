@@ -391,6 +391,7 @@ std::vector<OperationCase> AllOperations()
                       [out](const auto& connection, const auto& transcoder) {
                           KeyManagementContextImpl key_mgmt{connection, kContextId, transcoder};
                           CryptoResourceId key{};
+                          key.id = 7U;
                           key.type = ResourceType::kKey;
                           return ErrorOf(key_mgmt.ExportKey(key, out, FormatType::kDer));
                       }},
@@ -399,6 +400,7 @@ std::vector<OperationCase> AllOperations()
                       [](const auto& connection, const auto& transcoder) {
                           KeyManagementContextImpl key_mgmt{connection, kContextId, transcoder};
                           CryptoResourceId key{};
+                          key.id = 7U;
                           key.type = ResourceType::kKey;
                           return ErrorOf(key_mgmt.GetExportKeySize(key, FormatType::kDer));
                       }},

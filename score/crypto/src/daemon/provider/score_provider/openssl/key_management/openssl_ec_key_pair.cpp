@@ -145,6 +145,7 @@ ImportRawEcPublicKey(common::ProviderId provider_id,
                                         group.field_size,
                                         owned_pkey.get());
     handle.public_key_permissions = request.permissions;
+    handle.material_kind = key_management::KeyMaterialKind::kPublicKey;
 
     return std::make_shared<OpenSslKeyHandler>(std::move(owned_pkey), handle);
 }
