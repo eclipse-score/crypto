@@ -1199,6 +1199,50 @@ TEST_F(CertManagementServiceTest, SlotCrl_WithRevisionOfStoredCertificate_IsStor
     EXPECT_TRUE(slot_manager->HasCrl(m_slot_handle, kClientA).value());
 }
 
+TEST_F(CertManagementServiceTest, SlotCrl_SlotInTrustStores_WithRevisionOfStoredCertificate_IsStored)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_management__persistence");
+    RecordProperty("Description",
+                   "Stores a CRL with the revision reported by the certificate write it follows when the slot is a "
+                   "member of trust stores.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    std::vector<cert::TrustStoreConfig> ts_cfgs(2U);
+    ts_cfgs[0].store_name = "test-roots";
+    ts_cfgs[1].store_name = "test-roots-other";
+    for (auto& ts_cfg : ts_cfgs)
+    {
+        ts_cfg.members.push_back(
+            cert::TrustStoreMemberConfig{std::string{kSlotName}, cert::TrustStoreMemberKind::kSharedStatic});
+    }
+    ASSERT_TRUE(m_trust_store_manager->Load(ts_cfgs, m_registry, m_slot_manager).has_value());
+    const auto ts_handle = m_trust_store_manager->ResolveByName("test-roots").value();
+    ASSERT_TRUE(m_trust_store_manager->AddRef(ts_handle, kClientA).has_value());
+
+    auto* slot_manager = m_service->GetSlotManager().get();
+    ASSERT_NE(slot_manager, nullptr);
+
+    std::ifstream file(m_cert_updated_path, std::ios::binary);
+    ASSERT_TRUE(file.is_open());
+    const std::vector<std::uint8_t> updated_bytes{std::istreambuf_iterator<char>(file), {}};
+    auto parsed_updated =
+        m_parser->ParseCertificate(updated_bytes.data(), updated_bytes.size(), score::crypto::FormatType::kPem);
+    ASSERT_TRUE(parsed_updated.has_value());
+    cert::CertificateRevision stored_revision{};
+    ASSERT_TRUE(m_service->UpdateSlot(m_slot_handle, kClientA, **parsed_updated, &stored_revision).has_value());
+
+    const std::vector<std::uint8_t> crl_bytes{0x01U, 0x02U};
+    ASSERT_TRUE(m_service
+                    ->UpdateSlot(m_slot_handle,
+                                 kClientA,
+                                 cert::CrlData{crl_bytes, score::crypto::FormatType::kDer, MakeCrlMetadata(0x78U)},
+                                 stored_revision)
+                    .has_value());
+    ASSERT_TRUE(slot_manager->HasCrl(m_slot_handle, kClientA).has_value());
+    EXPECT_TRUE(slot_manager->HasCrl(m_slot_handle, kClientA).value());
+}
+
 TEST_F(CertManagementServiceTest, CrlSnapshot_NullWhenSlotHasNoCrl)
 {
     const auto snapshot = m_service->GetSlotManager()->LoadCrlData(m_slot_handle, kClientA);

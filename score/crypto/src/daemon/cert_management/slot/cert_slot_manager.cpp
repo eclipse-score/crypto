@@ -140,6 +140,7 @@ score::crypto::Expected<CertObject::Sptr, Error> CertSlotManager::LoadCertificat
 {
     ICertSlotHandler::Sptr handler;
     CertificateRevision read_revision{};
+    uint64_t read_invalidation_count{};
     {
         std::lock_guard lock(m_mutex);
         const auto& cache = m_slot_cache[slot.index];
@@ -156,6 +157,7 @@ score::crypto::Expected<CertObject::Sptr, Error> CertSlotManager::LoadCertificat
             return score::crypto::make_unexpected(result.error());
         handler = std::move(result.value());
         read_revision = cache.certificate_revision;
+        read_invalidation_count = cache.certificate_invalidation_count;
     }
 
     auto cert_obj = handler->LoadCertificate();
@@ -165,7 +167,7 @@ score::crypto::Expected<CertObject::Sptr, Error> CertSlotManager::LoadCertificat
     {
         std::lock_guard lock(m_mutex);
         auto& cache = m_slot_cache[slot.index];
-        if (cache.certificate_revision == read_revision)
+        if (cache.certificate_invalidation_count == read_invalidation_count)
             cache.certificate = cert_obj.value();
     }
     // A write that overlapped the read has advanced the revision, so the one reported here no longer matches.
@@ -292,8 +294,8 @@ score::crypto::Expected<std::monostate, Error> CertSlotManager::StoreCertificate
     if (content_may_have_changed != nullptr)
         *content_may_have_changed = true;
     auto result = handler->StoreCertificate(cert);
-    // A failed write can still have changed what is stored, so the caches are dropped either way.
-    InvalidateSlotCaches(slot);
+    // A failed write can still have changed what is stored, so it is recorded either way.
+    OnCertificateWritten(slot);
     if (result.has_value() && certificate_revision != nullptr)
         *certificate_revision = GetCertificateRevision(slot);
     return result;
@@ -311,9 +313,18 @@ score::crypto::Expected<std::monostate, Error> CertSlotManager::ClearSlot(CertSl
     if (content_may_have_changed != nullptr)
         *content_may_have_changed = true;
     auto result = handler->ClearSlot();
-    // A failed write can still have changed what is stored, so the caches are dropped either way.
-    InvalidateSlotCaches(slot);
+    // A failed write can still have changed what is stored, so it is recorded either way.
+    OnCertificateWritten(slot);
     return result;
+}
+
+void CertSlotManager::OnCertificateWritten(CertSlotHandle slot)
+{
+    std::lock_guard lock(m_mutex);
+    auto& cache = m_slot_cache[slot.index];
+    ++cache.certificate_revision;
+    cache.ResetCertificate();
+    cache.ResetCrl();
 }
 
 void CertSlotManager::InvalidateSlotCaches(CertSlotHandle slot)
@@ -328,13 +339,13 @@ score::crypto::Expected<CertSlotManager::CrlState, Error> CertSlotManager::GetOr
     CertSlotHandle slot,
     const ICertSlotHandler::Sptr& handler)
 {
-    uint64_t revision{};
+    uint64_t invalidation_count{};
     {
         std::lock_guard lock(m_mutex);
         const auto& cache = m_slot_cache[slot.index];
         if (cache.crl_state.has_value())
             return *cache.crl_state;
-        revision = cache.crl_revision;
+        invalidation_count = cache.crl_invalidation_count;
     }
 
     CrlState state;
@@ -353,7 +364,7 @@ score::crypto::Expected<CertSlotManager::CrlState, Error> CertSlotManager::GetOr
     {
         std::lock_guard lock(m_mutex);
         auto& cache = m_slot_cache[slot.index];
-        if (cache.crl_revision == revision)
+        if (cache.crl_invalidation_count == invalidation_count)
             cache.crl_state = state;
     }
     return state;
@@ -362,7 +373,7 @@ score::crypto::Expected<CertSlotManager::CrlState, Error> CertSlotManager::GetOr
 score::crypto::Expected<CrlData::Sptrc, Error> CertSlotManager::GetOrLoadCrlData(CertSlotHandle slot)
 {
     ICertSlotHandler::Sptr handler;
-    uint64_t revision{};
+    uint64_t invalidation_count{};
     {
         std::lock_guard lock(m_mutex);
         const auto& cache = m_slot_cache[slot.index];
@@ -375,7 +386,7 @@ score::crypto::Expected<CrlData::Sptrc, Error> CertSlotManager::GetOrLoadCrlData
         if (!result.has_value())
             return score::crypto::make_unexpected(result.error());
         handler = std::move(result.value());
-        revision = cache.crl_revision;
+        invalidation_count = cache.crl_invalidation_count;
     }
 
     auto loaded = handler->LoadCrlData();
@@ -394,7 +405,7 @@ score::crypto::Expected<CrlData::Sptrc, Error> CertSlotManager::GetOrLoadCrlData
     {
         std::lock_guard lock(m_mutex);
         auto& cache = m_slot_cache[slot.index];
-        if (cache.crl_revision == revision)
+        if (cache.crl_invalidation_count == invalidation_count)
         {
             cache.crl_state = state;
             cache.crl_snapshot = snapshot;

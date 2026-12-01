@@ -28,7 +28,7 @@
 namespace score::crypto::daemon::cert_management
 {
 
-/// Revision of a slot's certificate. It advances with every write or invalidation that can change the certificate.
+/// Revision of a slot's certificate. It advances with every certificate write.
 using CertificateRevision = std::uint64_t;
 
 /// Read-only view of the certificate slot manager.

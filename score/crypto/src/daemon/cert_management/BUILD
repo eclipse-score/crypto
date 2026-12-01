@@ -96,6 +96,23 @@ cc_test(
 )
 
 cc_test(
+    name = "cert_slot_manager_test",
+    srcs = ["slot/cert_slot_manager_test.cpp"],
+    deps = [
+        ":cert_management",
+        ":cert_management_headers",
+        ":cert_management_daemon_headers",
+        ":cert_management_internal_headers",
+        ":cert_management_runtime_headers",
+        "//score/crypto/src/daemon/config:config_types",
+        "//score/crypto/src/daemon/provider:provider_headers",
+        "//score/crypto/src/daemon/provider:provider_manager",
+        "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "slot_handler_factory_test",
     srcs = ["slot/slot_handler_factory_test.cpp"],
     deps = [
