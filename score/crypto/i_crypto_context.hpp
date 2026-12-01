@@ -231,12 +231,14 @@ class ICryptoContext
     /// @param id CryptoResourceId whose type must be kCertificate or kCertSlot
     /// @return ICertificateObject for subject, issuer, validity, and CRL metadata queries
     /// @note The same view serves ephemeral and persistent certificates. It always has a valid GetId().
-    /// A kCertSlot id loads the certificate from the slot on each call.
+    /// A kCertSlot id loads the certificate from the slot on each call. The returned object is a snapshot; see
+    /// ICertificateObject.
     virtual score::Result<std::unique_ptr<ICertificateObject>> GetCertificateObject(const CryptoResourceId& id) = 0;
 
     /// @brief Obtains a typed certificate-slot object for the given resource.
     /// @param id CryptoResourceId whose type must be kCertSlot
     /// @return ICertSlotObject for slot state and CRL presence queries
+    /// @note The returned object is a snapshot; see ICertSlotObject.
     virtual score::Result<std::unique_ptr<ICertSlotObject>> GetCertSlotObject(const CryptoResourceId& id) = 0;
 
     // FUTURE: Uncomment when the corresponding object interface is available.

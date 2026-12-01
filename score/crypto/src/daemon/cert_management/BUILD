@@ -134,6 +134,27 @@ cc_test(
 )
 
 cc_test(
+    name = "management_context_factory_test",
+    srcs = ["context/management/context_factory_test.cpp"],
+    deps = [
+        ":cert_management",
+        ":cert_management_context",
+        ":cert_management_daemon_headers",
+        ":cert_management_headers",
+        ":cert_management_internal_headers",
+        ":cert_management_runtime_headers",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common/context:context_types",
+        "//score/crypto/src/daemon/config:config_types",
+        "//score/crypto/src/daemon/data_manager",
+        "//score/crypto/src/daemon/provider:provider_headers",
+        "//score/crypto/src/daemon/provider:provider_manager",
+        "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "management_executor_test",
     srcs = ["context/management/executor_test.cpp"],
     data = [

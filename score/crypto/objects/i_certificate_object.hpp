@@ -46,6 +46,10 @@ namespace crypto
 /// **Persistence**: use ICertificateManagementContext::SaveCertificate() to
 /// copy an ephemeral certificate to a persistent slot.
 ///
+/// **Snapshot**: the fields and the CRL metadata are read when the object is obtained and do not change
+/// afterwards. A later import or deletion of the CRL, and for a slot a later save or clear of its certificate,
+/// is reported by an object obtained again with ICryptoContext::GetCertificateObject().
+///
 /// Provides field access, serial number, public key metadata, and public key
 /// export. Certificates with PQC keys (ML-DSA, SLH-DSA, XMSS, LMS) may
 /// produce larger export payloads — call GetPublicKeyExportSize() first.
@@ -87,9 +91,9 @@ class ICertificateObject : public ICryptoObject
     /// with the issuer DN and serial number it uniquely identifies a certificate.
     virtual std::array<uint8_t, kSha256FingerprintSize> GetFingerprint() const noexcept = 0;
 
-    /// @brief Returns metadata for the CRL associated with this certificate.
+    /// @brief Returns metadata for the CRL associated with this certificate when this object was obtained.
     ///
-    /// The result is empty when no session-scoped or persistent CRL is
+    /// The result is empty when no session-scoped or persistent CRL was
     /// associated with the certificate.
     virtual std::optional<CrlMetadata> GetCrlMetadata() const noexcept = 0;
 

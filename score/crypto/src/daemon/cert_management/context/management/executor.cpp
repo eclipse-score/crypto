@@ -472,8 +472,6 @@ Response CertManagementExecutor::HandleGetExportSize(const CertExecutionContext&
 //   request[0] = input format (uint8)
 //   request[1] = output format (uint8)
 //   request[2] = input certificate bytes (span<const uint8_t>), a single certificate
-// CERT_GET_CONVERT_SIZE response: converted size (uint64)
-// CERT_CONVERT response: converted size (uint64); the converted bytes are written to request[3]
 score::crypto::Expected<std::vector<std::uint8_t>, Error> CertManagementExecutor::ConvertCertificateBytes(
     const common::RequestParameters& request) const
 {
@@ -503,6 +501,9 @@ score::crypto::Expected<std::vector<std::uint8_t>, Error> CertManagementExecutor
                                             static_cast<score::crypto::FormatType>(output_format.value()));
 }
 
+// Parameter layout: see ConvertCertificateBytes, then
+//   request[3] = output buffer (span<uint8_t>), receives the converted bytes
+// Response: converted size (uint64)
 Response CertManagementExecutor::HandleConvert(const CertExecutionContext& /*ctx*/,
                                                common::RequestParameters& request) const
 {
@@ -530,6 +531,8 @@ Response CertManagementExecutor::HandleConvert(const CertExecutionContext& /*ctx
     return out;
 }
 
+// Parameter layout: see ConvertCertificateBytes.
+// Response: converted size (uint64)
 Response CertManagementExecutor::HandleGetConvertSize(const CertExecutionContext& /*ctx*/,
                                                       common::RequestParameters& request) const
 {
@@ -648,6 +651,7 @@ score::crypto::Expected<CertManagementExecutor::CrlImportParams, Error> CertMana
     return CrlImportParams{node.value(), static_cast<score::crypto::FormatType>(format.value()), crl_bytes.value()};
 }
 
+// Parameter layout: see ParseCrlImportParams; request[0] is a certificate node id.
 Response CertManagementExecutor::HandleCrlImportToCertificate(const CertExecutionContext& ctx,
                                                               common::RequestParameters& request) const
 {
@@ -678,6 +682,7 @@ Response CertManagementExecutor::HandleCrlImportToCertificate(const CertExecutio
     return OkResponse();
 }
 
+// Parameter layout: see ParseCrlImportParams; request[0] is a certificate slot node id.
 Response CertManagementExecutor::HandleCrlImportToSlot(const CertExecutionContext& ctx,
                                                        common::RequestParameters& request) const
 {

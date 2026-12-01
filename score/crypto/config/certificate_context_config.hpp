@@ -25,7 +25,8 @@ namespace crypto
 /// @brief Configuration for certificate management context creation.
 ///
 /// The context is served by the daemon's certificate management, not by a
-/// provider, so a provider or provider type set here is not used.
+/// provider. Context creation fails with kProviderNotAvailable when a provider
+/// type other than kDefault is requested.
 ///
 /// @par Example
 /// @code
