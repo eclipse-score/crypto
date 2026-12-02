@@ -254,7 +254,7 @@ Mac -> Mac : validate algorithm (HMAC-SHA256 ✓)
 Mac -> Mac : EVP_MAC_fetch(NULL, "HMAC", NULL) → m_mac\nEVP_MAC_CTX_new(m_mac) → m_ctx
 Mac -> Mac : downcast bound_key_handler\n→ OpenSslKeyHandler\n(type-safe: check ProviderId == 0)
 Mac -> Mac : GetRawKeyBytes(key_len)\n→ key_bytes pointer
-Mac -> Mac : store init_params for lazy EVP_MAC_init\n(called at MAC_INIT / first use)
+Mac -> Mac : keep bound key pointer and provider id\nfor EVP_MAC_init at MAC_INIT and for Reset()
 Mac --> Med : Expected<monostate> OK
 deactivate Mac
 

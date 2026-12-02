@@ -423,12 +423,11 @@ package "Key Mgmt Executor" <<Rectangle>> #FFF8E7 {
     }
 
     class Pkcs11MacExecutor {
-        - m_module : const Pkcs11Module&
-        - m_functionList : const CK_FUNCTION_LIST*
+        - m_functionList : CK_FUNCTION_LIST*
         --
         + Execute(ctx, action, request, currentState, nextState) : Expected<ResponseParameters>
         + Abort(session, operation_mode)
-        - HandleInit(ctx, use_verify, currentState, nextState)
+        - HandleInit(ctx, currentState, nextState)
         - HandleUpdate(ctx, use_verify, currentState, nextState, request)
         - HandleFinal(ctx, currentState, nextState, request)
         - HandleVerify(ctx, use_verify, currentState, nextState, request)

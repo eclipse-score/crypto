@@ -347,6 +347,18 @@ TEST_F(ProviderMacTest, SingleShotAfterInitEndsTheStream)
     ExpectError(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}), common::DaemonErrorCode::kInvalidStreamOperation);
 }
 
+TEST_F(ProviderMacTest, ResetEndsTheStreamAndKeepsTheKey)
+{
+    ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_RESET).has_value());
+
+    Bytes tag(kTagSize);
+    ExpectSize(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), kTagSize);
+    EXPECT_EQ(tag, kTagAbc);
+    ExpectStreamProducesKnownTag(*mac_);
+}
+
 TEST_F(ProviderMacTest, SingleShotThenStreamingOnSameHandler)
 {
     Bytes first(kTagSize);
@@ -360,7 +372,7 @@ TEST_F(ProviderMacTest, SingleShotThenStreamingOnSameHandler)
     ExpectStreamProducesKnownTag(*mac_);
 }
 
-TEST_F(ProviderMacTest, SingleShotWithoutBoundKeyIsRejected)
+TEST_F(ProviderMacTest, WithoutBoundKeyIsRejectedAndResetDoesNotBindOne)
 {
     auto unbound = CreateHandler();
     ASSERT_NE(unbound, nullptr);
@@ -369,6 +381,11 @@ TEST_F(ProviderMacTest, SingleShotWithoutBoundKeyIsRejected)
     ASSERT_TRUE(unbound->InitializeContext(params).has_value());
 
     Bytes tag(kTagSize);
+    ExpectError(Execute(*unbound, mac_ops::MAC_SS, {In(kAbc), Out(tag)}),
+                common::DaemonErrorCode::kStreamNotInitialized);
+
+    ASSERT_TRUE(Execute(*unbound, mac_ops::MAC_RESET).has_value());
+    ExpectError(Execute(*unbound, mac_ops::MAC_INIT), common::DaemonErrorCode::kStreamNotInitialized);
     ExpectError(Execute(*unbound, mac_ops::MAC_SS, {In(kAbc), Out(tag)}),
                 common::DaemonErrorCode::kStreamNotInitialized);
 }

@@ -116,6 +116,10 @@ OpenSslHmacHandler::InitializeContext(const ::score::crypto::daemon::common::Ini
 
     m_output_buffer.resize(GetMacSize());
 
+    // Replaced only after the allocations above, so a Reset() that fails there keeps the key for a retry.
+    m_bound_key = nullptr;
+    m_provider_id = init_params.provider_id;
+
     // Bind key if provided via InitializationParams (bound_key_handler != nullptr).
     if (init_params.bound_key_handler != nullptr)
     {
@@ -135,8 +139,7 @@ OpenSslHmacHandler::InitializeContext(const ::score::crypto::daemon::common::Ini
             return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
         }
 
-        // Key is valid — store params so InitMac() and Reset() can use them.
-        m_init_params = init_params;
+        m_bound_key = init_params.bound_key_handler;
         m_state = StreamOperationState::STREAM_INITIALIZED;
     }
 
@@ -184,14 +187,14 @@ OpenSslHmacHandler::InitializeContext(const ::score::crypto::daemon::common::Ini
 ::score::crypto::Expected<OpenSslHmacHandler::BoundKey, ::score::crypto::daemon::common::DaemonErrorCode>
 OpenSslHmacHandler::ResolveKey() const noexcept
 {
-    if (m_init_params.bound_key_handler == nullptr)
+    if (m_bound_key == nullptr)
     {
         return ::score::crypto::make_unexpected(
             ::score::crypto::daemon::common::DaemonErrorCode::kStreamNotInitialized);
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — type tag verified in InitializeContext
-    const auto* openssl_key = static_cast<const ::score::crypto::daemon::provider::openssl::OpenSslKeyHandler*>(
-        m_init_params.bound_key_handler);
+    const auto* openssl_key =
+        static_cast<const ::score::crypto::daemon::provider::openssl::OpenSslKeyHandler*>(m_bound_key);
     BoundKey key{};
     key.bytes = openssl_key->GetRawKeyBytes(key.length);
     if (key.bytes == nullptr || key.length == 0U)
@@ -210,7 +213,11 @@ OpenSslHmacHandler::ResolveKey() const noexcept
 
 ::score::crypto::Expected<std::monostate, ::score::crypto::daemon::common::DaemonErrorCode> OpenSslHmacHandler::Reset()
 {
-    return InitializeContext(m_init_params);
+    // InitializeContext() reads only the provider id and the bound key.
+    ::score::crypto::daemon::common::InitializationParams params{};
+    params.provider_id = m_provider_id;
+    params.bound_key_handler = m_bound_key;
+    return InitializeContext(params);
 }
 
 // ---------------------------------------------------------------------------

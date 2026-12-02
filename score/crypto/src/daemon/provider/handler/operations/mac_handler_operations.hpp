@@ -98,7 +98,8 @@ inline constexpr OperationAction MAC_RESET = 6;
 //           param[1]: DataBuffer — output buffer for MAC tag (modified in-place)
 // Response: status_code (SUCCESS/error)
 //           param[0]: uint64_t — MAC tag length in bytes (MAC bytes written to request param[1])
-// Effect:   Calls SingleShotMac(), computes the MAC in one provider call, transitions state → IDLE
+// Effect:   Calls SingleShotMac(), rejected with kOperationInProgress after MAC_UPDATE, otherwise ends in IDLE even on
+// failure
 inline constexpr OperationAction MAC_SS = 7;
 
 inline constexpr OperationAction MAC_CUSTOM_OP_START = 1 << (std::numeric_limits<OperationAction>::digits - 1);

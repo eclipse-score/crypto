@@ -113,7 +113,11 @@ class OpenSslHmacHandler final
     EVP_MAC* m_mac{nullptr};
     EVP_MAC_CTX* m_ctx{nullptr};
     std::vector<uint8_t> m_output_buffer;
-    ::score::crypto::daemon::common::InitializationParams m_init_params;
+    /// Bound key, valid for the life of the context.
+    /// nullptr when no key is bound.
+    /// Only this pointer and the provider id are kept, because CTX_CREATE buffer entries dangle after the request.
+    const ::score::crypto::daemon::key_management::IKeyHandler* m_bound_key{nullptr};
+    ::score::crypto::daemon::common::ProviderId m_provider_id{::score::crypto::daemon::common::kInvalidProviderId};
 
     static constexpr std::string_view LOG_PREFIX = "[OPENSSL_HMAC_HANDLER]";
 };

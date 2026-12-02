@@ -49,12 +49,14 @@ Expected<ResponseParameters, DaemonErrorCode> HashExecutor::Execute(ScoreHashHan
 
     if (operationId.operationAction == handler::hash_handler_operations::HASH_SS)
     {
-        StreamOperationState state = handler.GetOperationState();
-        if (state != StreamOperationState::IDLE)
+        if (handler.GetOperationState() == StreamOperationState::STREAM_ACTIVE)
         {
             return make_unexpected(DaemonErrorCode::kOperationInProgress);
         }
-        return ExecuteSingleShot(handler, request);
+        auto result = ExecuteSingleShot(handler, request);
+        // A single-shot always ends the stream, so the context is reusable even after a failed single-shot.
+        handler.SetOperationState(StreamOperationState::IDLE);
+        return result;
     }
 
     // Streaming operations: validate state machine transition

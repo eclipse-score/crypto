@@ -66,15 +66,25 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     namespace ops = handler::hash_handler_operations;
     nextState = currentState;
 
-    // --- Single-shot: no stream state transition needed ---
     if (operationAction == ops::HASH_SS)
     {
-        if (currentState != StreamOperationState::IDLE)
+        if (currentState == StreamOperationState::STREAM_ACTIVE)
         {
             return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kOperationInProgress);
         }
+        // HASH_INIT already started a token digest.
+        // Ending it here, even for a malformed request, leaves no operation behind the IDLE state.
+        const bool initDigestOpen = (currentState == StreamOperationState::STREAM_INITIALIZED);
+        if (initDigestOpen)
+        {
+            const auto abortResult = Abort(ctx.session);
+            if (!abortResult.has_value())
+            {
+                return make_unexpected(abortResult.error());
+            }
+        }
         nextState = StreamOperationState::IDLE;
-        return ExecuteDigestSingleShot(ctx.session, ctx.mechanism, request);
+        return ExecuteDigestSingleShot(ctx.session, ctx.mechanism, request, !initDigestOpen);
     }
 
     // Reset operation: HASH_RESET
@@ -273,7 +283,8 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
 Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
 Pkcs11HashExecutor::ExecuteDigestSingleShot(const CK_SESSION_HANDLE session,
                                             CK_MECHANISM& mechanism,
-                                            RequestParameters& request) noexcept
+                                            RequestParameters& request,
+                                            const bool end_leftover_digest) noexcept
 {
     const auto countResult = ValidateParameterCount(request, 2U);
     if (!countResult.has_value())
@@ -299,10 +310,13 @@ Pkcs11HashExecutor::ExecuteDigestSingleShot(const CK_SESSION_HANDLE session,
     // (in case a previous operation on this session was not properly finalised).
     // Dispatch through the function list — not via direct C-linkage — so that
     // the call correctly targets the library that owns this session.
-    const auto initialCleanupResult = Abort(session);
-    if (!initialCleanupResult.has_value())
+    if (end_leftover_digest)
     {
-        return make_unexpected(initialCleanupResult.error());
+        const auto initialCleanupResult = Abort(session);
+        if (!initialCleanupResult.has_value())
+        {
+            return make_unexpected(initialCleanupResult.error());
+        }
     }
 
     const CK_RV initRv = m_functionList->C_DigestInit(session, &mechanism);

@@ -342,10 +342,9 @@ Step 4 — Perform MAC operations
 
 1. ``MediatorImpl::ForwardSingleOperation`` looks up the ``ContextDataNode``
    by ``context_node_id`` → ``MacHandlerImpl::Execute(MAC_UPDATE, params)``.
-2. ``MacExecutor::Execute`` validates the stream transition
-   (``IDLE → STREAM_INITIALIZED`` on first update; ``STREAM_INITIALIZED → STREAM_ACTIVE``
-   on subsequent updates), resolves ``param[0]`` to a byte span and calls
-   ``OpenSslHmacHandler::UpdateMac(data)``.
+2. ``MacExecutor::Execute`` moves the stream from ``STREAM_INITIALIZED`` to ``STREAM_ACTIVE`` on the first update and leaves ``STREAM_ACTIVE`` unchanged on later ones.
+   An update in ``IDLE`` is rejected with ``kInvalidStreamOperation``.
+   It then resolves ``param[0]`` to a byte span and calls ``OpenSslHmacHandler::UpdateMac(data)``.
 3. The handler calls ``EVP_MAC_update(m_ctx, data, len)`` to feed the chunk into the running HMAC.
 
 ``MAC_FINALIZE``:

@@ -100,10 +100,12 @@ class Pkcs11HashExecutor final
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteDigestFinal(CK_SESSION_HANDLE session, score::cpp::span<std::uint8_t> output) noexcept;
 
+    /// @param end_leftover_digest false when the caller has already ended the digest HASH_INIT started.
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteDigestSingleShot(CK_SESSION_HANDLE session,
                             CK_MECHANISM& mechanism,
-                            common::RequestParameters& request) noexcept;
+                            common::RequestParameters& request,
+                            bool end_leftover_digest) noexcept;
 
     CK_FUNCTION_LIST* m_functionList;  ///< Non-owning PKCS#11 dispatch table.
 };

@@ -33,7 +33,7 @@ class Pkcs11Module;
 ///        PKCS#11 C_Sign* / C_Verify* calls.
 ///
 /// ### Operation mapping
-///   MAC_INIT    → C_SignInit  (eagerly, moves to STREAM_ACTIVE)
+///   MAC_INIT    → no token call, moves to STREAM_INITIALIZED (C_SignInit runs on first use)
 ///   MAC_UPDATE  → C_SignUpdate
 ///   MAC_FINALIZE → C_SignFinal  (returns MAC bytes)
 ///   MAC_VERIFY  → C_SignFinal  + constant-time compare with expected tag
@@ -56,14 +56,19 @@ class Pkcs11Module;
 ///   future dual-context support.
 ///
 /// ### C_SignInit placement
-///   C_SignInit is NOT called in InitializeContext(); it is deferred to the
-///   first MAC_UPDATE (or MAC_INIT if called explicitly).  All PKCS#11
-///   dispatch lives inside this executor.
+///   Neither InitializeContext() nor MAC_INIT calls C_SignInit.
+///   The first MAC_UPDATE, MAC_FINALIZE or MAC_VERIFY calls it.
+///   STREAM_ACTIVE is therefore the only state that holds a token operation.
+///   A key the token refuses for signing fails on that first call, not on MAC_INIT.
+///   All PKCS#11 dispatch lives inside this executor.
 class Pkcs11MacExecutor final
 {
   public:
     /// @brief Construct executor with a reference to the initialised PKCS#11 module.
     explicit Pkcs11MacExecutor(const Pkcs11Module& module) noexcept;
+
+    /// @brief Construct executor over an explicit function list, for tests that stub the token.
+    explicit Pkcs11MacExecutor(CK_FUNCTION_LIST& function_list) noexcept;
 
     ~Pkcs11MacExecutor() = default;
 
@@ -101,8 +106,8 @@ class Pkcs11MacExecutor final
                              common::StreamOperationState& nextState) noexcept;
 
     /// @brief Call C_SignInit or C_VerifyInit depending on use_verify.
-    ///        Calls C_SignInit when STREAM_INITIALIZED (deferred init from InitializeContext);
-    ///        no-op when STREAM_ACTIVE (already initialised via MAC_INIT).
+    ///        Calls C_SignInit when STREAM_INITIALIZED, because no token operation exists yet;
+    ///        no-op when STREAM_ACTIVE (already initialised by the first MAC_UPDATE).
     [[nodiscard]] Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> EnsureInitialized(
         CK_SESSION_HANDLE session,
         CK_MECHANISM& mechanism,
@@ -114,7 +119,6 @@ class Pkcs11MacExecutor final
 
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleInit(
         Pkcs11MacExecutionContext& ctx,
-        bool use_verify,
         common::StreamOperationState currentState,
         common::StreamOperationState& nextState) noexcept;
 
@@ -204,7 +208,6 @@ class Pkcs11MacExecutor final
                             std::size_t mac_size,
                             common::RequestParameters& request) noexcept;
 
-    const Pkcs11Module& m_module;
     CK_FUNCTION_LIST* m_functionList;
 };
 

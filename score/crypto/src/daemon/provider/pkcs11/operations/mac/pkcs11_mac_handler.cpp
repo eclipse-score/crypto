@@ -242,7 +242,8 @@ score::crypto::Expected<ResponseParameters, score::crypto::daemon::common::Daemo
 
     StreamOperationState nextState{m_state};
     auto result = m_executor->Execute(m_ctx, operationId.operationAction, request, m_state, nextState);
-    if (result.has_value())
+    // A single-shot ends the stream even when it fails, because no token operation outlives it.
+    if (result.has_value() || (operationId.operationAction == ops::MAC_SS))
     {
         m_state = nextState;
     }
