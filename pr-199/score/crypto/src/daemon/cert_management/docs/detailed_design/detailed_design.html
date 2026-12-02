@@ -512,7 +512,7 @@
                   
   <section id="certificate-management-detailed-design">
 <h1>Certificate Management Detailed Design<a class="headerlink" href="#certificate-management-detailed-design" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-bfed9e53">
+<div class="need_container docutils container" id="SNCB-b6227bee">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_document table" id="doc__crypto_cert_management_detailed_design">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -609,7 +609,7 @@ are cross-referenced where they share a flow.</p>
 <section id="loading-a-certificate-from-a-slot">
 <span id="cert-management-load-certificate"></span><h3>Loading a certificate from a slot<a class="headerlink" href="#loading-a-certificate-from-a-slot" title="Link to this heading">#</a></h3>
 <p class="plantuml">
-<object data="../../../../../../../_images/plantuml-1871616539231ae1ae982eed285930880b9d3a04.svg" type="image/svg+xml" style="width:1879px;height:1027px;background:#FFFFFF;"></object></p>
+<object data="../../../../../../../_images/plantuml-4f2829459d0a7eb72f6cc02df62f9b544543e2e7.svg" type="image/svg+xml" style="width:1897px;height:947px;background:#FFFFFF;"></object></p>
 </section>
 <section id="writing-a-certificate-slot">
 <span id="cert-management-write-certificate-slot"></span><h3>Writing a certificate slot<a class="headerlink" href="#writing-a-certificate-slot" title="Link to this heading">#</a></h3>
@@ -617,23 +617,26 @@ are cross-referenced where they share a flow.</p>
 updates use the separate refresh path described in
 <a class="reference internal" href="#cert-management-import-crl"><span class="std std-ref">Importing a CRL</span></a>.</p>
 <p class="plantuml">
-<object data="../../../../../../../_images/plantuml-be399ded1b4f1c502e96497c93b807cb85bdb7c3.svg" type="image/svg+xml" style="width:2582px;height:1336px;background:#FFFFFF;"></object></p>
+<object data="../../../../../../../_images/plantuml-fe5157288f529f72fb74ada016e7b7579c9bd44a.svg" type="image/svg+xml" style="width:2578px;height:1256px;background:#FFFFFF;"></object></p>
 </section>
 <section id="importing-a-crl">
 <span id="cert-management-import-crl"></span><h3>Importing a CRL<a class="headerlink" href="#importing-a-crl" title="Link to this heading">#</a></h3>
 <p>A certificate replacement invalidates its CRL and refreshes referencing trust
 stores as described in <a class="reference internal" href="#cert-management-write-certificate-slot"><span class="std std-ref">Writing a certificate slot</span></a>.</p>
-<p>Import stores the supplied CRL as given and does not validate it against its
-issuer certificate.</p>
+<p>Import validates the CRL against its issuer: the certificate for a
+session-scoped CRL, the slot’s certificate for a persistent one. A persistent
+CRL, including one saved with its certificate, is stored only while the slot
+holds the certificate it was validated against; otherwise the write is refused
+with <code class="docutils literal notranslate"><span class="pre">kResourceBusy</span></code>.</p>
 <p class="plantuml">
-<object data="../../../../../../../_images/plantuml-0b09ab0af005e585f55dbfe5f36a0eb4471a9db5.svg" type="image/svg+xml" style="width:2007px;height:1160px;background:#FFFFFF;"></object></p>
+<object data="../../../../../../../_images/plantuml-70e4c9a07166fd0ac2424a36067ee075dd188c09.svg" type="image/svg+xml" style="width:2151px;height:1331px;background:#FFFFFF;"></object></p>
 </section>
 <section id="adding-a-certificate-to-a-trust-store">
 <span id="cert-management-add-trust-store-certificate"></span><h3>Adding a certificate to a trust store<a class="headerlink" href="#adding-a-certificate-to-a-trust-store" title="Link to this heading">#</a></h3>
 <p>When CRL propagation is requested, the source CRL may be session-scoped or
 persistent, as described in <a class="reference internal" href="#cert-management-import-crl"><span class="std std-ref">Importing a CRL</span></a>.</p>
 <p class="plantuml">
-<object data="../../../../../../../_images/plantuml-9b482565eaf331235af69a10ab319dc3b6f05fdb.svg" type="image/svg+xml" style="width:2187px;height:1751px;background:#FFFFFF;"></object></p>
+<object data="../../../../../../../_images/plantuml-7a0ba0db3f3655a04c8a60c3bbabb594a17e3ec1.svg" type="image/svg+xml" style="width:2187px;height:1671px;background:#FFFFFF;"></object></p>
 </section>
 <section id="verifying-a-certificate">
 <span id="cert-management-verify-certificate"></span><h3>Verifying a certificate<a class="headerlink" href="#verifying-a-certificate" title="Link to this heading">#</a></h3>
@@ -641,7 +644,7 @@ persistent, as described in <a class="reference internal" href="#cert-management
 <a class="reference internal" href="#cert-management-load-certificate"><span class="std std-ref">Loading a certificate from a slot</span></a>;
 this sequence focuses on trust-store binding and verification.</p>
 <p class="plantuml">
-<object data="../../../../../../../_images/plantuml-d93f1d084ebf0926ad040f36ddad2c7cf3653258.svg" type="image/svg+xml" style="width:1943px;height:1419px;background:#FFFFFF;"></object></p>
+<object data="../../../../../../../_images/plantuml-99d9fafbdd10a9bb22413503316f0c9af6339b6a.svg" type="image/svg+xml" style="width:1943px;height:1339px;background:#FFFFFF;"></object></p>
 </section>
 </section>
 </section>
