@@ -45,6 +45,9 @@ namespace score::crypto::daemon::common
 /// encoding, so neither is compared.
 ///
 /// Hash, random and key rows describe no keyed operation, so no key fits them.
+/// Key agreement is a key-management request, not a context operation, so no
+/// context binds a key to an agreement row; the agreement itself checks the
+/// local key against the agreement row.
 [[nodiscard]] inline constexpr bool IsKeyCompatible(const ::score::crypto::AlgorithmDescriptor& operation,
                                                     const ::score::crypto::AlgorithmDescriptor& key,
                                                     const std::size_t key_size_bytes) noexcept
@@ -63,6 +66,7 @@ namespace score::crypto::daemon::common
         case AlgorithmCategory::kHash:
         case AlgorithmCategory::kKey:
         case AlgorithmCategory::kRandom:
+        case AlgorithmCategory::kKeyAgreement:
             return false;
     }
 

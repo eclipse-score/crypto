@@ -144,17 +144,19 @@ class IKeyManagementContext : public IContext
     // Key Agreement
     // =========================================================================
 
-    /// @brief Performs key agreement (ECDH, X25519, ML-KEM decapsulation).
+    /// @brief Performs ephemeral key agreement (currently ECDH-P256, ECDH-P384, ECDH-P521).
     ///
-    /// When AgreeKeyParams::kdf is set, the daemon shall perform agreement + KDF
-    /// atomically in a single IPC call, returning the derived key directly.
-    /// When kdf is omitted, the raw shared secret is returned.
+    /// The private key must be an EC key on the curve of the agreement row and carry
+    /// the kAgree permission. The peer key is a raw SEC1 point (uncompressed or
+    /// compressed) or a DER SubjectPublicKeyInfo on the same named curve.
+    /// Combined agree+derive (kdf / derived_key_algorithm) is not implemented yet and
+    /// returns kUnsupportedOperation.
     ///
     /// @param params Agreement parameters (private key, peer public key,
-    ///        agreement algorithm, optional KDF for combined agree+derive).
-    ///        Implementations shall call params.Validate() before IPC dispatch to catch
-    ///        KDF truncation errors.
-    /// @return CryptoResourceGuard wrapping the agreed/derived key.
+    ///        agreement algorithm). Implementations shall call params.Validate()
+    ///        before IPC dispatch.
+    /// @return CryptoResourceGuard wrapping a daemon-owned, non-exportable
+    ///         SHARED-SECRET key handle; the secret bytes never leave the daemon.
     virtual score::Result<CryptoResourceGuard> AgreeKey(const AgreeKeyParams& params) = 0;
 
     /// @brief Performs key agreement directly into a persistent key slot.

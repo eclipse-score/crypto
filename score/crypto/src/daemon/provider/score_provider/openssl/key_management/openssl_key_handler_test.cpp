@@ -28,6 +28,7 @@
 #include <gtest/gtest.h>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <set>
 #include <string>
 #include <string_view>
@@ -129,6 +130,7 @@ TEST(OpenSslKeyFamilyTest, SymmetricFamilyServesAesAndSecretRows)
                                               "AES-192",
                                               "AES-256"};
     EXPECT_EQ(ServedRows(openssl::IsSymmetricKeySupported), expected);
+    EXPECT_FALSE(openssl::IsSymmetricKeySupported(Row("SHARED-SECRET")));
 }
 
 /// The factory asks the families in turn, so a row two families claimed would reach only the first.
@@ -1176,12 +1178,37 @@ TEST_F(OpenSslKeyHandlerTest, RawEcPublicKey_AllThreeCurves_GenerateExportImport
     }
 }
 
+TEST_F(OpenSslKeyHandlerTest, ImportRawEcPublicKey_CompressedPoint_ExportsUncompressed)
+{
+    // A compressed P-384 point (0x02/0x03 || X, 49 bytes) is accepted and
+    // re-exported in the uncompressed 0x04 || X || Y form.
+    const auto uncompressed = ReadP384RawPoint();
+    std::vector<std::uint8_t> compressed(uncompressed.begin(), uncompressed.begin() + 49);
+    compressed[0] = static_cast<std::uint8_t>(0x02U | (uncompressed.back() & 0x01U));
+
+    km::KeyImportRequest req{};
+    req.key_data = compressed.data();
+    req.key_data_size = compressed.size();
+    req.algorithm = Row("ECDSA-P384-SHA512");
+    req.format = score::crypto::FormatType::kRaw;
+    req.permissions = score::crypto::KeyOperationPermission::kVerify | score::crypto::KeyOperationPermission::kExport;
+
+    auto imported = m_factory->ImportKey(req);
+    ASSERT_TRUE(imported.has_value());
+
+    auto exported = m_factory->ExportKey(imported.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    ASSERT_TRUE(exported.has_value());
+    EXPECT_EQ(exported.value().bytes, uncompressed);
+
+    EXPECT_TRUE(imported.value()->Release().has_value());
+}
+
 TEST_F(OpenSslKeyHandlerTest, ImportRawEcPublicKey_WrongLength_IsRejected)
 {
-    // A compressed point (0x02/0x03 || X) is 49 bytes for P-384; the length
-    // check alone turns it away before any curve arithmetic.
+    // 50 bytes is neither the compressed (49) nor the uncompressed (97) P-384
+    // length; the length check turns it away before any curve arithmetic.
     auto point = ReadP384RawPoint();
-    point.resize(49U);
+    point.resize(50U);
     point[0] = 0x03;
 
     km::KeyImportRequest req{};
@@ -1350,4 +1377,32 @@ TEST_F(OpenSslKeyHandlerTest, GetRawKeyBytes_ReleasedHandler_ReturnsNull)
     ptr = openssl_handler->GetRawKeyBytes(out_size);
     EXPECT_EQ(ptr, nullptr);
     EXPECT_EQ(out_size, 0U);
+}
+
+// ============================================================================
+// Shared-secret handlers: export
+// ============================================================================
+
+namespace
+{
+std::shared_ptr<openssl::OpenSslKeyHandler> MakeSharedSecret(score::crypto::KeyOperationPermission permissions)
+{
+    std::vector<std::uint8_t> secret(32U, 0x5AU);
+    km::ProviderKeyHandle handle{};
+    handle.provider_id = kProviderId;
+    handle.algorithm = Row("SHARED-SECRET");
+    handle.key_size = secret.size();
+    handle.permissions = permissions;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    handle.opaque_id = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(secret.data()));
+    return std::make_shared<openssl::OpenSslKeyHandler>(std::move(secret), handle);
+}
+}  // namespace
+
+TEST_F(OpenSslKeyHandlerTest, Export_SharedSecret_IsNeverExportable)
+{
+    const auto secret = MakeSharedSecret(score::crypto::KeyOperationPermission::kAll);
+    const auto exported = secret->Export();
+    ASSERT_FALSE(exported.has_value());
+    EXPECT_EQ(exported.error(), common::DaemonErrorCode::kKeyNotExportable);
 }

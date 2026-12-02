@@ -46,7 +46,24 @@ inline constexpr OperationAction KEY_GENERATE_TO_SLOT = 0x11;
 inline constexpr OperationAction KEY_PERSIST = 0x12;
 inline constexpr OperationAction KEY_DERIVE = 0x20;
 inline constexpr OperationAction KEY_DERIVE_TO_SLOT = 0x21;
+
+// KEY_AGREE (ephemeral, standalone)
+// Request:  data_node_id = context_id; exactly five parameters:
+//           param[0]: uint64 -- local private-key resource id
+//           param[1]: string -- key-agreement catalog row (ECDH-P256, ECDH-P384 or ECDH-P521)
+//           param[2]: uint32 -- result permissions (KeyOperationPermission)
+//           param[3]: uint32 -- peer public-key FormatType; always send, default kRaw
+//                     kRaw: SEC1 point, uncompressed 0x04||X||Y or compressed 0x02/0x03||X
+//                     kDer: SubjectPublicKeyInfo on the named curve of the local key
+//           param[4]: buffer -- peer public-key bytes, attached via transcoder
+// Response: SUCCESS/error; on success:
+//           param[0]: uint64 -- ephemeral shared-secret resource id
+//           param[1]: uint16 -- primary provider id
+// Effect:   Keeps the shared secret in the daemon/provider; returns only its id.
+//           Release through KEY_RELEASE.
+// Scope:    kdf and derived_key_algorithm must be absent; combined KDF is deferred.
 inline constexpr OperationAction KEY_AGREE = 0x30;
+
 inline constexpr OperationAction KEY_AGREE_TO_SLOT = 0x31;
 inline constexpr OperationAction KEY_WRAP = 0x40;
 inline constexpr OperationAction KEY_GET_WRAP_SIZE = 0x41;

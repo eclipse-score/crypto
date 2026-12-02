@@ -62,6 +62,9 @@ TEST(AlgorithmInfoTest, KeySizeRefusesRowsThatLabelNoKey)
     EXPECT_FALSE(LookupKeySize(Row("RSA-PSS-2048-SHA256")).has_value());
     EXPECT_FALSE(LookupKeySize(Row("ECDSA-P256-SHA256")).has_value());
     EXPECT_FALSE(LookupKeySize(Row("ECDSA-P384-SHA224")).has_value());
+    EXPECT_FALSE(LookupKeySize(Row("SHARED-SECRET")).has_value());
+    EXPECT_FALSE(LookupKeySize(Row("ECDH-P256")).has_value());
+    EXPECT_FALSE(LookupKeySize(Row("ECDH-P521")).has_value());
     EXPECT_FALSE(LookupKeySize(::score::crypto::AlgorithmDescriptor{}).has_value());
 }
 

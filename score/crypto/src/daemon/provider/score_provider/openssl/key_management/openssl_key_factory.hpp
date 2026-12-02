@@ -82,6 +82,18 @@ class OpenSslKeyFactory final : public key_management::IKeyFactory
     [[nodiscard]] ::score::crypto::Expected<std::size_t, ::score::crypto::daemon::common::DaemonErrorCode>
     GetExportKeySize(const key_management::ProviderKeyHandle& handle, score::crypto::FormatType format) override;
 
+    /// Agree a raw shared secret with the scheme request.agreement_algorithm names.
+    ///
+    /// ECDH-P256, ECDH-P384 and ECDH-P521 are served by AgreeEcdh(), with a
+    /// raw (uncompressed or compressed SEC1) or DER SubjectPublicKeyInfo peer key.
+    /// @param request Local key, agreement row, peer public key and secret permissions.
+    /// @return The handler owning the non-exportable SHARED-SECRET, kInvalidArgument
+    ///         when no agreement row is set, kUnsupportedAlgorithm for a row no scheme
+    ///         serves, or the errors of AgreeEcdh().
+    [[nodiscard]] score::crypto::Expected<key_management::IKeyHandler::Sptr,
+                                          score::crypto::daemon::common::DaemonErrorCode>
+    AgreeKey(const key_management::KeyAgreeRequest& request) override;
+
   private:
     common::ProviderId m_provider_id{common::kInvalidProviderId};
 };

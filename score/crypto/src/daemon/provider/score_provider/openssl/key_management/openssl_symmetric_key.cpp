@@ -14,11 +14,11 @@
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_symmetric_key.hpp"
 
 #include "score/crypto/src/daemon/common/algorithm_info.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/detail/openssl_cleanse_guard.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/detail/openssl_key_handle.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_key_handler.hpp"
 
-#include <openssl/crypto.h>  // OPENSSL_cleanse
-#include <openssl/rand.h>    // RAND_bytes
+#include <openssl/rand.h>  // RAND_bytes
 
 #include <cstdint>
 #include <vector>
@@ -26,33 +26,13 @@
 namespace score::crypto::daemon::provider::openssl
 {
 
-namespace
-{
-/// Wipes a key buffer when the enclosing scope exits, including by exception.
-///
-/// Once the buffer has been moved into an OpenSslKeyHandler it is empty, and
-/// the wipe does nothing.
-class CleanseOnExit final
-{
-  public:
-    explicit CleanseOnExit(std::vector<std::uint8_t>& bytes) noexcept : m_bytes{bytes} {}
-    ~CleanseOnExit()
-    {
-        OPENSSL_cleanse(m_bytes.data(), m_bytes.size());
-    }
-
-    CleanseOnExit(const CleanseOnExit&) = delete;
-    CleanseOnExit& operator=(const CleanseOnExit&) = delete;
-    CleanseOnExit(CleanseOnExit&&) = delete;
-    CleanseOnExit& operator=(CleanseOnExit&&) = delete;
-
-  private:
-    std::vector<std::uint8_t>& m_bytes;
-};
-}  // namespace
-
 bool IsSymmetricKeySupported(const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
 {
+    // Raw shared secrets are produced by agreement, not random generation or import.
+    if (algorithm.id == ::score::crypto::Algorithm::kSharedSecret)
+    {
+        return false;
+    }
     return (algorithm.key_type == ::score::crypto::KeyType::kAes) ||
            (algorithm.key_type == ::score::crypto::KeyType::kSecret);
 }
@@ -67,7 +47,7 @@ GenerateSymmetricKey(common::ProviderId provider_id, const key_management::KeyGe
     }
 
     std::vector<std::uint8_t> key_bytes(*key_size);
-    const CleanseOnExit cleanse{key_bytes};
+    const detail::CleanseGuard cleanse{key_bytes};
 
     if (RAND_bytes(key_bytes.data(), static_cast<int>(*key_size)) != 1)
     {
@@ -83,7 +63,7 @@ GenerateSymmetricKey(common::ProviderId provider_id, const key_management::KeyGe
 ImportSymmetricKey(common::ProviderId provider_id, const key_management::KeyImportRequest& request)
 {
     std::vector<std::uint8_t> key_bytes(request.key_data, request.key_data + request.key_data_size);
-    const CleanseOnExit cleanse{key_bytes};
+    const detail::CleanseGuard cleanse{key_bytes};
 
     const auto handle = detail::MakeKeyHandle(provider_id, request.algorithm, request.permissions, key_bytes);
 

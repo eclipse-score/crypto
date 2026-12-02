@@ -15,6 +15,7 @@
 
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_ec_key_pair.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_ed25519_key_pair.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_key_agreement.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_rsa_key_pair.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_symmetric_key.hpp"
 
@@ -110,6 +111,24 @@ OpenSslKeyFactory::GetExportKeySize(const key_management::ProviderKeyHandle& han
     score::mw::log::LogError() << kLogPrefix << "GetExportKeySize: no export for algorithm '" << handle.algorithm.name
                                << "'";
     return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kUnsupportedOperation);
+}
+
+::score::crypto::Expected<key_management::IKeyHandler::Sptr, ::score::crypto::daemon::common::DaemonErrorCode>
+OpenSslKeyFactory::AgreeKey(const key_management::KeyAgreeRequest& request)
+{
+    if (IsEcdhSupported(request.agreement_algorithm))
+    {
+        return AgreeEcdh(m_provider_id, request);
+    }
+    if (request.agreement_algorithm.id == Algorithm::kUnknown)
+    {
+        score::mw::log::LogError() << kLogPrefix << "AgreeKey: no agreement algorithm";
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
+    }
+
+    score::mw::log::LogError() << kLogPrefix << "AgreeKey: unsupported agreement algorithm '"
+                               << request.agreement_algorithm.name << "'";
+    return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kUnsupportedAlgorithm);
 }
 
 }  // namespace score::crypto::daemon::provider::openssl
