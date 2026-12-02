@@ -16,7 +16,7 @@ Crypto Documentation
 ====================
 
 This repository provides the cryptographic services of the Eclipse S-CORE
-:need:`feat__security_crypto`.
+:need:`feat__crypto`.
 The Crypto module offers applications a common interface for key management,
 symmetric and asymmetric cryptography, hashing, digital signatures, certificate
 handling, and post-quantum cryptography, with support for software and
@@ -81,7 +81,7 @@ and analyses for the individual components of the Crypto module.
    :colwidths: 25,35,15,15,15
    :sort: title
 
-.. _quick-start-building-testing:
+.. _crypto-quick-start-building-testing:
 
 Quick Start - Building and Testing
 -----------------------------------

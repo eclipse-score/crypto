@@ -35,7 +35,6 @@ cc_library(
         "pkcs11_provider_factory.hpp",
         "pkcs11_session_guard.hpp",
     ],
-    includes = ["."],
     target_compatible_with = select({
         "//score/crypto/src/backend:pkcs11_backend_enabled": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -44,6 +43,7 @@ cc_library(
         "//:__subpackages__",
     ],
     deps = [
+        "//score/crypto/src/daemon/common/context:context_types",
         "//score/crypto/src/daemon/common:algorithm_catalog",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common:algorithm_info",
@@ -70,7 +70,6 @@ cc_library(
     implementation_deps = [
         "//score/crypto/src/backend:active_pkcs11_backend",  # Selected PKCS#11 backend
     ],
-    includes = ["."],
     linkstatic = True,
     target_compatible_with = select({
         "//score/crypto/src/backend:pkcs11_backend_enabled": [],
@@ -80,6 +79,7 @@ cc_library(
     deps = [
         ":provider_pkcs11_headers",
         "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common/context:context_mode",
         "//score/crypto/src/daemon/common:algorithm_info",
         "//score/crypto/src/daemon/data_plane",
         "//score/crypto/src/daemon/key_management",
@@ -141,7 +141,7 @@ cc_test(
         "//score/crypto/src/daemon/key_management",
         "//score/crypto/src/daemon/key_management:key_management_headers",
         "//score/crypto/src/daemon/provider/executors:key_mgmt_executor",
-        "//score/crypto/tests/softhsm:softhsm_test_fixture",
+        "//score/crypto/tests/pkcs11:pkcs11_test_fixture",
         "@googletest//:gtest_main",
     ],
 )
