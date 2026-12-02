@@ -911,6 +911,13 @@ score::Result<std::unique_ptr<ITrustStoreObject>> CryptoContextImpl::GetTrustSto
             MakeError(CryptoErrorCode::kOperationFailed, "GetTrustStoreObject: member id list response missing count")};
     }
 
+    if (count_res.value() > std::numeric_limits<std::size_t>::max())
+    {
+        return ResultType{
+            score::unexpect,
+            MakeError(CryptoErrorCode::kOperationFailed, "GetTrustStoreObject: member count not representable")};
+    }
+
     const auto count = static_cast<std::size_t>(count_res.value());
     std::vector<std::uint64_t> slot_node_ids{};
     for (std::size_t i = 0U; i < count; ++i)

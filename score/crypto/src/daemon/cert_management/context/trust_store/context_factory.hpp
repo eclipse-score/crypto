@@ -31,8 +31,8 @@ namespace score::crypto::daemon::cert_management
 /// @brief Creates a CERT:TRUST_STORE context handler for each CTX_CREATE of that context type.
 ///
 /// The context is factory-served: the mediator selects no provider for it. The canonical parser is resolved when the
-/// context is created, and the context's executor uses that parser to validate imported member CRLs. The request's
-/// provider preference is therefore not used. The request carries no algorithm for this context type; the decoder
+/// context is created, and the context's executor uses that parser to validate imported member CRLs. A request for a
+/// provider type is therefore refused. The request carries no algorithm for this context type; the decoder
 /// refuses one before this factory is called.
 ///
 /// Create() is called from connection threads. It resolves the parser through the slot-handler factory, which is
@@ -47,9 +47,10 @@ class TrustStoreManagementContextFactory final : public common::IContextFactory
                                        CertManagementService::Sptr service);
 
     /// @brief Create the handler for a validated CERT:TRUST_STORE request.
-    /// @param request Validated CTX_CREATE request. It is not inspected beyond validation done by the mediator.
-    /// @return The new handler, or the parser resolution error when no parser is available. Resolution is attempted
-    ///         again on every call until it succeeds.
+    /// @param request Validated CTX_CREATE request. Only its provider preference is inspected.
+    /// @return The new handler; kProviderNotAvailable when the request names a provider type; or the parser
+    ///         resolution error when no parser is available. Resolution is attempted again on every call until it
+    ///         succeeds.
     [[nodiscard]] score::crypto::Expected<common::Handler::Sptr, common::DaemonErrorCode> Create(
         const common::ContextCreationRequest& request) override;
 

@@ -18,10 +18,18 @@
 #include "score/crypto/src/daemon/cert_management/context/trust_store/context_handler.hpp"
 #include "score/crypto/src/daemon/cert_management/context/trust_store/executor.hpp"
 
+#include "score/mw/log/logging.h"
+
+#include <string_view>
 #include <utility>
 
 namespace score::crypto::daemon::cert_management
 {
+
+namespace
+{
+constexpr std::string_view kLogPrefix{"[TRUST_STORE_CTX] "};
+}  // namespace
 
 TrustStoreManagementContextFactory::TrustStoreManagementContextFactory(
     std::shared_ptr<const SlotHandlerFactory> parser_source,
@@ -31,8 +39,13 @@ TrustStoreManagementContextFactory::TrustStoreManagementContextFactory(
 }
 
 score::crypto::Expected<common::Handler::Sptr, common::DaemonErrorCode> TrustStoreManagementContextFactory::Create(
-    const common::ContextCreationRequest& /*request*/)
+    const common::ContextCreationRequest& request)
 {
+    if (!request.provider_type_preference.IsDefault())
+    {
+        score::mw::log::LogError() << kLogPrefix << "A provider type cannot be requested for this context type";
+        return score::crypto::make_unexpected(common::DaemonErrorCode::kProviderNotAvailable);
+    }
     auto parser = m_parser_source->GetCertParser();
     if (!parser.has_value())
     {

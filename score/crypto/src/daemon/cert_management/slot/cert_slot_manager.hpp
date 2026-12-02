@@ -243,8 +243,8 @@ class CertSlotManager final : public ICertSlotManager
     LoadCertificateForTrustStore(CertSlotHandle slot);
 
     /// @brief Return the revision of the slot's certificate, without a client access check.
-    /// @details The revision advances whenever the slot's certificate is invalidated, including after the trust
-    /// store's own writes. The trust store compares it under its mutex before storing a member CRL.
+    /// @details The revision advances with every certificate write, including the trust store's own. The trust store
+    /// compares it under its mutex before storing a member CRL.
     /// @param slot Slot whose revision is returned.
     /// @return The current certificate revision.
     [[nodiscard]] CertificateRevision GetCertificateRevisionForTrustStore(CertSlotHandle slot);

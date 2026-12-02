@@ -84,17 +84,6 @@ constexpr std::optional<std::size_t> ToSize(const std::uint64_t value) noexcept
     return static_cast<std::size_t>(value);
 }
 
-constexpr bool IsCertSlotId(const CryptoResourceId& id) noexcept
-{
-    return id.type == ResourceType::kCertSlot;
-}
-
-// True for a certificate source: a certificate, or a certificate slot whose stored certificate is used.
-constexpr bool IsCertificateSourceId(const CryptoResourceId& id) noexcept
-{
-    return (id.type == ResourceType::kCertificate) || IsCertSlotId(id);
-}
-
 }  // namespace
 
 // ===========================================================================
