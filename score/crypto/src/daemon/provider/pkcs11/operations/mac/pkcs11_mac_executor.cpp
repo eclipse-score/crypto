@@ -34,10 +34,9 @@ using ::score::crypto::daemon::provider::handler::handler_utils::CheckAndGetSpan
 // Construction
 // ---------------------------------------------------------------------------
 
-Pkcs11MacExecutor::Pkcs11MacExecutor(const Pkcs11Module& module) noexcept
-    : m_module{module}, m_functionList{module.GetFunctionList()}
-{
-}
+Pkcs11MacExecutor::Pkcs11MacExecutor(const Pkcs11Module& module) noexcept : m_functionList{module.GetFunctionList()} {}
+
+Pkcs11MacExecutor::Pkcs11MacExecutor(CK_FUNCTION_LIST& function_list) noexcept : m_functionList{&function_list} {}
 
 // ---------------------------------------------------------------------------
 // Public entry point
@@ -55,7 +54,9 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
 
     if (operationAction == ops::MAC_SS)
     {
-        if (currentState != StreamOperationState::STREAM_INITIALIZED)
+        // Only STREAM_ACTIVE holds a token operation.
+        // The single-shot starts its own.
+        if (currentState == StreamOperationState::STREAM_ACTIVE)
         {
             return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kOperationInProgress);
         }
@@ -65,7 +66,7 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     }
     if (operationAction == ops::MAC_INIT)
     {
-        return HandleInit(ctx, use_verify, currentState, nextState);
+        return HandleInit(ctx, currentState, nextState);
     }
     if (operationAction == ops::MAC_UPDATE)
     {
@@ -104,7 +105,6 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
 
 Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::HandleInit(
     Pkcs11MacExecutionContext& ctx,
-    bool use_verify,
     StreamOperationState currentState,
     StreamOperationState& nextState) noexcept
 {
@@ -112,14 +112,8 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     {
         Abort(ctx.session, ctx.operation_mode);
     }
-    auto init_res = use_verify ? ExecuteVerifyInit(ctx.session, ctx.mechanism, ctx.key_object)
-                               : ExecuteSignInit(ctx.session, ctx.mechanism, ctx.key_object);
-    if (!init_res.has_value())
-    {
-        nextState = currentState;
-        return make_unexpected(init_res.error());
-    }
-    nextState = StreamOperationState::STREAM_ACTIVE;
+    // The token operation starts on first use, so a single-shot may still follow.
+    nextState = StreamOperationState::STREAM_INITIALIZED;
     return ResponseParameters{};
 }
 
@@ -146,6 +140,11 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     if (!result.has_value())
     {
         nextState = currentState;
+        // A request rejected before the update call leaves the operation this call started open.
+        if (currentState == StreamOperationState::STREAM_INITIALIZED)
+        {
+            Abort(ctx.session, ctx.operation_mode);
+        }
         return make_unexpected(result.error());
     }
     return ResponseParameters{};
@@ -169,10 +168,21 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     {
         return make_unexpected(validation.error());
     }
+    auto init_res = EnsureInitialized(ctx.session, ctx.mechanism, ctx.key_object, false, currentState);
+    if (!init_res.has_value())
+    {
+        nextState = currentState;
+        return make_unexpected(init_res.error());
+    }
     auto result = ExecuteSignFinal(ctx.session, ctx.mac_size, request);
     if (!result.has_value())
     {
         nextState = currentState;
+        // A request rejected before C_SignFinal leaves the operation this call started open.
+        if (currentState == StreamOperationState::STREAM_INITIALIZED)
+        {
+            Abort(ctx.session, ctx.operation_mode);
+        }
     }
     return result;
 }
@@ -201,6 +211,10 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
         if (!tagSpan.has_value())
         {
             return make_unexpected(tagSpan.error());
+        }
+        if (tagSpan.value().size() != ctx.mac_size)
+        {
+            return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
         }
         auto init_res = EnsureInitialized(ctx.session, ctx.mechanism, ctx.key_object, true, currentState);
         if (!init_res.has_value())
@@ -263,7 +277,9 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidOperation);
     }
-    const auto result = handler::handler_utils::ValidateStreamOperationSequence(currentState, op.value());
+    // Finalize may follow Init directly: the empty message has a MAC.
+    const auto result = handler::handler_utils::ValidateStreamOperationSequence(
+        currentState, op.value(), true, score::crypto::daemon::common::DaemonErrorCode::kInvalidStreamOperation);
     if (!result.has_value())
     {
         return make_unexpected(result.error());
@@ -439,7 +455,7 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
 
     if (tagSpan.value().size() != mac_size)
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientBufferSize);
+        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
     }
 
     if (need_init)
@@ -578,7 +594,7 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
 
     if (tagSpan.value().size() != mac_size)
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientBufferSize);
+        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
     }
 
     auto init_res = ExecuteVerifyInit(session, mechanism, key_object);

@@ -225,7 +225,12 @@ TEST_P(ProviderHashAlgorithmTest, SupportsSingleShotStreamingResetAndDigestSize)
     common::RequestParameters finalizeRequest{
         score::cpp::span<std::uint8_t>{streamingOutput.data(), streamingOutput.size()},
     };
-    ASSERT_TRUE(hashHandler->Execute(MakeHashOp(ops::HASH_FINALIZE), finalizeRequest).has_value());
+    const auto finalizeResult = hashHandler->Execute(MakeHashOp(ops::HASH_FINALIZE), finalizeRequest);
+    ASSERT_TRUE(finalizeResult.has_value());
+    ASSERT_EQ(finalizeResult.value().size(), 1U);
+    const auto* finalizeWritten = std::get_if<std::uint64_t>(&finalizeResult.value().front());
+    ASSERT_NE(finalizeWritten, nullptr);
+    EXPECT_EQ(*finalizeWritten, testData.digest_size);
     EXPECT_EQ(streamingOutput, expectedHello);
 
     ASSERT_TRUE(hashHandler->Execute(MakeHashOp(ops::HASH_INIT), initRequest).has_value());
@@ -328,6 +333,54 @@ TEST_F(ProviderHashTest, ReportsHashStreamStateViolations)
         << "Init on an active stream must restart it";
 }
 
+TEST_F(ProviderHashTest, SingleShotEndsAnInitializedStreamAndIsRejectedWhileOneIsActive)
+{
+    auto factory = provider_->GetCryptoHandlerFactory();
+    ASSERT_NE(factory, nullptr);
+    auto handlerResult = factory->CreateHandler("HASH", Row("SHA256"));
+    ASSERT_TRUE(handlerResult.has_value());
+    auto hashHandler = handlerResult.value();
+    ASSERT_TRUE(hashHandler->InitializeContext(score::crypto::daemon::common::InitializationParams{}).has_value());
+
+    const std::array<std::uint8_t, 1U> input{0x42U};
+    std::array<std::uint8_t, 32U> output{};
+    const common::RequestParameters singleShot{
+        score::cpp::span<const std::uint8_t>{input.data(), input.size()},
+        score::cpp::span<std::uint8_t>{output.data(), output.size()},
+    };
+    const common::RequestParameters update{
+        score::cpp::span<const std::uint8_t>{input.data(), input.size()},
+    };
+    const auto execute = [&hashHandler](common::OperationAction action, common::RequestParameters request) {
+        return hashHandler->Execute(MakeHashOp(action), request);
+    };
+
+    ASSERT_TRUE(execute(ops::HASH_INIT, {}).has_value());
+    ASSERT_TRUE(execute(ops::HASH_UPDATE, update).has_value());
+    const auto whileActive = execute(ops::HASH_SS, singleShot);
+    ASSERT_FALSE(whileActive.has_value());
+    EXPECT_EQ(whileActive.error(), common::DaemonErrorCode::kOperationInProgress);
+
+    ASSERT_TRUE(execute(ops::HASH_INIT, {}).has_value());
+    const auto afterInit = execute(ops::HASH_SS, singleShot);
+    ASSERT_TRUE(afterInit.has_value());
+    ASSERT_EQ(afterInit.value().size(), 1U);
+    EXPECT_EQ(std::get<std::uint64_t>(afterInit.value()[0]), 32U);
+
+    const auto updateAfterSingleShot = execute(ops::HASH_UPDATE, update);
+    ASSERT_FALSE(updateAfterSingleShot.has_value());
+    EXPECT_EQ(updateAfterSingleShot.error(), common::DaemonErrorCode::kStreamNotInitialized);
+
+    ASSERT_TRUE(execute(ops::HASH_INIT, {}).has_value());
+    const auto malformed = execute(ops::HASH_SS, {singleShot[0], singleShot[1], std::uint64_t{1U}});
+    ASSERT_FALSE(malformed.has_value());
+    EXPECT_EQ(malformed.error(), common::DaemonErrorCode::kInvalidArgument);
+    const auto updateAfterMalformed = execute(ops::HASH_UPDATE, update);
+    ASSERT_FALSE(updateAfterMalformed.has_value());
+    EXPECT_EQ(updateAfterMalformed.error(), common::DaemonErrorCode::kStreamNotInitialized)
+        << "A malformed single-shot still ends the stream";
+}
+
 TEST_F(ProviderHashTest, RejectsMalformedRequestsBeforeProviderExecutionAndPreservesStreamState)
 {
     auto factory = provider_->GetCryptoHandlerFactory();
@@ -364,6 +417,7 @@ TEST_F(ProviderHashTest, RejectsMalformedRequestsBeforeProviderExecutionAndPrese
 
     // Request-shape validation happens before invoking the provider. This test
     // does not imply that provider or transport failures preserve stream state.
+    // HASH_SS is the exception: it ends the stream even for a malformed request.
     common::RequestParameters invalidUpdate{
         score::cpp::span<const std::uint8_t>{input.data(), input.size()},
         std::uint64_t{1U},

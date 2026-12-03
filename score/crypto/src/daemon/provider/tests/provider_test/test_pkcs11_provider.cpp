@@ -28,9 +28,11 @@
 #include "score/crypto/src/daemon/common/algorithm_catalog.hpp"
 #include "score/crypto/src/daemon/common/types.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/hash_handler_operations.hpp"
+#include "score/crypto/src/daemon/provider/handler/operations/mac_handler_operations.hpp"
 #include "score/crypto/src/daemon/provider/i_provider.hpp"
 #include "score/crypto/src/daemon/provider/pkcs11/operations/hash/pkcs11_hash_executor.hpp"
 #include "score/crypto/src/daemon/provider/pkcs11/operations/hash/pkcs11_hash_handler.hpp"
+#include "score/crypto/src/daemon/provider/pkcs11/operations/mac/pkcs11_mac_executor.hpp"
 #include "score/crypto/src/daemon/provider/pkcs11/pkcs11_module.hpp"
 #include "score/crypto/src/daemon/provider/pkcs11/pkcs11_provider.hpp"
 #include "score/crypto/tests/pkcs11/pkcs11_test_env_setup.hpp"
@@ -41,6 +43,7 @@ namespace provider = score::crypto::daemon::provider;
 namespace pkcs11 = score::crypto::daemon::provider::pkcs11;
 namespace handler = score::crypto::daemon::provider::handler;
 namespace ops = score::crypto::daemon::provider::handler::hash_handler_operations;
+namespace mac_ops = score::crypto::daemon::provider::handler::mac_handler_operations;
 
 namespace
 {
@@ -322,6 +325,266 @@ TEST(Pkcs11HashExecutorErrorTest, SingleShotFailureRestoresIdleTokenState)
     EXPECT_EQ(cleanupFailure.error(), common::DaemonErrorCode::kAlgorithmExecutionFailed);
     EXPECT_EQ(nextState, common::StreamOperationState::IDLE);
     EXPECT_EQ(GetDigestFinalStubState().call_count, 2U);
+}
+
+TEST(Pkcs11HashExecutorErrorTest, SingleShotEndsAnInitializedStreamAndIsRejectedWhileOneIsActive)
+{
+    CK_FUNCTION_LIST functionList{};
+    auto executor = MakeStubbedHashExecutor(functionList);
+    auto context = MakeHashExecutionContext();
+    const std::array<std::uint8_t, 1U> input{0x42U};
+    std::array<std::uint8_t, 32U> output{};
+    common::RequestParameters request{
+        score::cpp::span<const std::uint8_t>{input.data(), input.size()},
+        score::cpp::span<std::uint8_t>{output.data(), output.size()},
+    };
+    auto nextState = common::StreamOperationState::STREAM_INITIALIZED;
+
+    // One C_DigestFinal ends the digest HASH_INIT started.
+    ConfigureDigestStub(CKR_OK, CKR_OK);
+    ConfigureDigestFinalStub({CKR_OK});
+    const auto afterInit =
+        executor.Execute(context, ops::HASH_SS, request, common::StreamOperationState::STREAM_INITIALIZED, nextState);
+
+    EXPECT_TRUE(afterInit.has_value());
+    EXPECT_EQ(nextState, common::StreamOperationState::IDLE);
+    EXPECT_EQ(GetDigestFinalStubState().call_count, 1U);
+    EXPECT_EQ(GetDigestStubState().digest_call_count, 1U);
+
+    common::RequestParameters malformed{std::uint64_t{1U}};
+    ConfigureDigestStub(CKR_OK, CKR_OK);
+    ConfigureDigestFinalStub({CKR_OK});
+    const auto malformedAfterInit =
+        executor.Execute(context, ops::HASH_SS, malformed, common::StreamOperationState::STREAM_INITIALIZED, nextState);
+
+    ASSERT_FALSE(malformedAfterInit.has_value());
+    EXPECT_EQ(malformedAfterInit.error(), common::DaemonErrorCode::kInsufficientParameters);
+    EXPECT_EQ(nextState, common::StreamOperationState::IDLE);
+    EXPECT_EQ(GetDigestFinalStubState().call_count, 1U);
+    EXPECT_EQ(GetDigestStubState().init_call_count, 0U);
+
+    ConfigureDigestStub(CKR_OK, CKR_OK);
+    ConfigureDigestFinalStub({CKR_DEVICE_ERROR});
+    const auto abortFailure =
+        executor.Execute(context, ops::HASH_SS, request, common::StreamOperationState::STREAM_INITIALIZED, nextState);
+
+    ASSERT_FALSE(abortFailure.has_value());
+    EXPECT_EQ(abortFailure.error(), common::DaemonErrorCode::kAlgorithmExecutionFailed);
+    EXPECT_EQ(nextState, common::StreamOperationState::STREAM_INITIALIZED);
+    EXPECT_EQ(GetDigestStubState().digest_call_count, 0U);
+
+    ConfigureDigestStub(CKR_OK, CKR_OK);
+    ConfigureDigestFinalStub({});
+    const auto whileActive =
+        executor.Execute(context, ops::HASH_SS, request, common::StreamOperationState::STREAM_ACTIVE, nextState);
+
+    ASSERT_FALSE(whileActive.has_value());
+    EXPECT_EQ(whileActive.error(), common::DaemonErrorCode::kOperationInProgress);
+    EXPECT_EQ(nextState, common::StreamOperationState::STREAM_ACTIVE);
+    EXPECT_EQ(GetDigestFinalStubState().call_count, 0U);
+    EXPECT_EQ(GetDigestStubState().digest_call_count, 0U);
+}
+
+struct MacStubCalls
+{
+    std::size_t sign_init{0U};
+    std::size_t sign_update{0U};
+    std::size_t sign_final{0U};
+    std::size_t verify_init{0U};
+    std::size_t verify_update{0U};
+    std::size_t verify_final{0U};
+};
+
+MacStubCalls& GetMacStubCalls()
+{
+    static MacStubCalls calls{};
+    return calls;
+}
+
+CK_DEFINE_FUNCTION(CK_RV, SignInitStub)
+(CK_SESSION_HANDLE /*session*/, CK_MECHANISM_PTR /*mechanism*/, CK_OBJECT_HANDLE /*key*/)
+{
+    ++GetMacStubCalls().sign_init;
+    return CKR_OK;
+}
+
+CK_DEFINE_FUNCTION(CK_RV, SignUpdateStub)
+(CK_SESSION_HANDLE /*session*/, CK_BYTE_PTR /*data*/, CK_ULONG /*data_length*/)
+{
+    ++GetMacStubCalls().sign_update;
+    return CKR_OK;
+}
+
+CK_DEFINE_FUNCTION(CK_RV, SignFinalStub)
+(CK_SESSION_HANDLE /*session*/, CK_BYTE_PTR /*signature*/, CK_ULONG_PTR /*signature_length*/)
+{
+    ++GetMacStubCalls().sign_final;
+    return CKR_OK;
+}
+
+CK_DEFINE_FUNCTION(CK_RV, VerifyInitStub)
+(CK_SESSION_HANDLE /*session*/, CK_MECHANISM_PTR /*mechanism*/, CK_OBJECT_HANDLE /*key*/)
+{
+    ++GetMacStubCalls().verify_init;
+    return CKR_OK;
+}
+
+CK_DEFINE_FUNCTION(CK_RV, VerifyUpdateStub)
+(CK_SESSION_HANDLE /*session*/, CK_BYTE_PTR /*data*/, CK_ULONG /*data_length*/)
+{
+    ++GetMacStubCalls().verify_update;
+    return CKR_OK;
+}
+
+CK_DEFINE_FUNCTION(CK_RV, VerifyFinalStub)
+(CK_SESSION_HANDLE /*session*/, CK_BYTE_PTR /*signature*/, CK_ULONG /*signature_length*/)
+{
+    ++GetMacStubCalls().verify_final;
+    return CKR_OK;
+}
+
+pkcs11::Pkcs11MacExecutor MakeStubbedMacExecutor(CK_FUNCTION_LIST& functionList)
+{
+    GetMacStubCalls() = MacStubCalls{};
+    functionList.C_SignInit = &SignInitStub;
+    functionList.C_SignUpdate = &SignUpdateStub;
+    functionList.C_SignFinal = &SignFinalStub;
+    functionList.C_VerifyInit = &VerifyInitStub;
+    functionList.C_VerifyUpdate = &VerifyUpdateStub;
+    functionList.C_VerifyFinal = &VerifyFinalStub;
+    return pkcs11::Pkcs11MacExecutor{functionList};
+}
+
+pkcs11::Pkcs11MacExecutionContext MakeMacExecutionContext(const score::crypto::OperationMode mode)
+{
+    pkcs11::Pkcs11MacExecutionContext context{};
+    context.session = 1U;
+    context.mechanism.mechanism = CKM_SHA256_HMAC;
+    context.key_object = 2U;
+    context.mac_size = 32U;
+    context.operation_mode = mode;
+    return context;
+}
+
+TEST(Pkcs11MacExecutorTest, InitDefersTheTokenOperationSoASingleShotMayFollow)
+{
+    CK_FUNCTION_LIST functionList{};
+    auto executor = MakeStubbedMacExecutor(functionList);
+    auto context = MakeMacExecutionContext(score::crypto::OperationMode::kGenerate);
+    const std::array<std::uint8_t, 3U> data{'a', 'b', 'c'};
+    std::array<std::uint8_t, 32U> tag{};
+    const common::RequestParameters singleShot{
+        score::cpp::span<const std::uint8_t>{data.data(), data.size()},
+        score::cpp::span<std::uint8_t>{tag.data(), tag.size()},
+    };
+    auto nextState = common::StreamOperationState::IDLE;
+
+    common::RequestParameters init{};
+    ASSERT_TRUE(
+        executor.Execute(context, mac_ops::MAC_INIT, init, common::StreamOperationState::IDLE, nextState).has_value());
+    EXPECT_EQ(nextState, common::StreamOperationState::STREAM_INITIALIZED);
+    EXPECT_EQ(GetMacStubCalls().sign_init, 0U);
+
+    auto request = singleShot;
+    const auto afterInit = executor.Execute(
+        context, mac_ops::MAC_SS, request, common::StreamOperationState::STREAM_INITIALIZED, nextState);
+    ASSERT_TRUE(afterInit.has_value());
+    EXPECT_EQ(nextState, common::StreamOperationState::IDLE);
+    EXPECT_EQ(GetMacStubCalls().sign_init, 1U);
+    EXPECT_EQ(GetMacStubCalls().sign_final, 1U);
+
+    request = singleShot;
+    ASSERT_TRUE(
+        executor.Execute(context, mac_ops::MAC_SS, request, common::StreamOperationState::IDLE, nextState).has_value());
+    EXPECT_EQ(nextState, common::StreamOperationState::IDLE);
+    EXPECT_EQ(GetMacStubCalls().sign_init, 2U);
+
+    request = singleShot;
+    nextState = common::StreamOperationState::STREAM_ACTIVE;
+    const auto whileActive =
+        executor.Execute(context, mac_ops::MAC_SS, request, common::StreamOperationState::STREAM_ACTIVE, nextState);
+    ASSERT_FALSE(whileActive.has_value());
+    EXPECT_EQ(whileActive.error(), common::DaemonErrorCode::kOperationInProgress);
+    EXPECT_EQ(nextState, common::StreamOperationState::STREAM_ACTIVE);
+    EXPECT_EQ(GetMacStubCalls().sign_init, 2U);
+}
+
+TEST(Pkcs11MacExecutorTest, FinalizeAfterInitStartsAndEndsTheOperation)
+{
+    CK_FUNCTION_LIST functionList{};
+    auto executor = MakeStubbedMacExecutor(functionList);
+    auto context = MakeMacExecutionContext(score::crypto::OperationMode::kGenerate);
+    std::array<std::uint8_t, 32U> tag{};
+    auto nextState = common::StreamOperationState::STREAM_INITIALIZED;
+
+    common::RequestParameters finalize{score::cpp::span<std::uint8_t>{tag.data(), tag.size()}};
+    const auto emptyMessage = executor.Execute(
+        context, mac_ops::MAC_FINALIZE, finalize, common::StreamOperationState::STREAM_INITIALIZED, nextState);
+    ASSERT_TRUE(emptyMessage.has_value());
+    EXPECT_EQ(nextState, common::StreamOperationState::IDLE);
+    EXPECT_EQ(GetMacStubCalls().sign_init, 1U);
+    EXPECT_EQ(GetMacStubCalls().sign_final, 1U);
+
+    // The short buffer is rejected before C_SignFinal, so the executor ends the operation it started.
+    common::RequestParameters shortFinalize{score::cpp::span<std::uint8_t>{tag.data(), tag.size() - 1U}};
+    const auto shortTag = executor.Execute(
+        context, mac_ops::MAC_FINALIZE, shortFinalize, common::StreamOperationState::STREAM_INITIALIZED, nextState);
+    ASSERT_FALSE(shortTag.has_value());
+    EXPECT_EQ(shortTag.error(), common::DaemonErrorCode::kInsufficientBufferSize);
+    EXPECT_EQ(nextState, common::StreamOperationState::STREAM_INITIALIZED);
+    EXPECT_EQ(GetMacStubCalls().sign_init, 2U);
+    EXPECT_EQ(GetMacStubCalls().sign_final, 2U);
+
+    // The same applies to an update rejected after the deferred C_SignInit.
+    common::RequestParameters malformedUpdate{std::uint64_t{1U}};
+    const auto malformed = executor.Execute(
+        context, mac_ops::MAC_UPDATE, malformedUpdate, common::StreamOperationState::STREAM_INITIALIZED, nextState);
+    ASSERT_FALSE(malformed.has_value());
+    EXPECT_EQ(malformed.error(), common::DaemonErrorCode::kInvalidDataType);
+    EXPECT_EQ(nextState, common::StreamOperationState::STREAM_INITIALIZED);
+    EXPECT_EQ(GetMacStubCalls().sign_init, 3U);
+    EXPECT_EQ(GetMacStubCalls().sign_update, 0U);
+    EXPECT_EQ(GetMacStubCalls().sign_final, 3U);
+}
+
+TEST(Pkcs11MacExecutorTest, WrongLengthTagIsRejectedBeforeAnyTokenCall)
+{
+    const std::array<std::uint8_t, 3U> data{'a', 'b', 'c'};
+    const std::array<std::uint8_t, 33U> longTag{};
+    const auto tagOf = [&longTag](std::size_t size) {
+        return score::cpp::span<const std::uint8_t>{longTag.data(), size};
+    };
+
+    for (const auto mode : {score::crypto::OperationMode::kGenerate, score::crypto::OperationMode::kVerify})
+    {
+        CK_FUNCTION_LIST functionList{};
+        auto executor = MakeStubbedMacExecutor(functionList);
+        auto context = MakeMacExecutionContext(mode);
+
+        for (const std::size_t size : {std::size_t{31U}, std::size_t{33U}})
+        {
+            auto nextState = common::StreamOperationState::STREAM_ACTIVE;
+            common::RequestParameters verify{tagOf(size)};
+            const auto result = executor.Execute(
+                context, mac_ops::MAC_VERIFY, verify, common::StreamOperationState::STREAM_ACTIVE, nextState);
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument) << "tag size " << size;
+        }
+
+        if (mode == score::crypto::OperationMode::kVerify)
+        {
+            auto nextState = common::StreamOperationState::IDLE;
+            common::RequestParameters singleShot{score::cpp::span<const std::uint8_t>{data.data(), data.size()},
+                                                 tagOf(31U)};
+            const auto result =
+                executor.Execute(context, mac_ops::MAC_SS, singleShot, common::StreamOperationState::IDLE, nextState);
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument);
+        }
+
+        const auto& calls = GetMacStubCalls();
+        EXPECT_EQ(calls.sign_init + calls.sign_final + calls.verify_init + calls.verify_final, 0U);
+    }
 }
 
 TEST(Pkcs11HashExecutorErrorTest, ResetOnlyTransitionsToIdleAfterSuccessfulCleanup)

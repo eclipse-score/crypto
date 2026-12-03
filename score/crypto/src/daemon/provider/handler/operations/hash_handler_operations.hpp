@@ -72,7 +72,8 @@ inline constexpr OperationAction HASH_FINALIZE = 3;
 //           param[1]: DataBuffer — output buffer for hash digest (modified in-place)
 // Response: status_code (SUCCESS/error)
 //           param[0]: uint64_t — digest length in bytes (hash bytes written to request param[1])
-// Effect:   Calls SingleShotHash(), requires IDLE state, performs init+update+finalize in one call
+// Effect:   Calls SingleShotHash(), rejected with kOperationInProgress after HASH_UPDATE, otherwise ends in IDLE
+//           even on failure, unless the provider cannot end a digest HASH_INIT left open
 inline constexpr OperationAction HASH_SS = 4;
 
 // HASH_GET_DIGEST_SIZE

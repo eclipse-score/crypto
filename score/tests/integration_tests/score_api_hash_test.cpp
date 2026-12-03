@@ -306,17 +306,25 @@ TEST_F(HashExampleTest, ReportsStreamStateErrorsAndRecoversWithReset)
     ASSERT_TRUE(hash->Update(input).has_value());
     EXPECT_TRUE(hash->Init().has_value()) << "Init on an active stream must discard the previous input";
 
-    const auto single_shot_while_active = hash->SingleShot(input, output);
-    ASSERT_FALSE(single_shot_while_active.has_value());
-    EXPECT_EQ(*single_shot_while_active.error(),
-              static_cast<score::result::ErrorCode>(CryptoErrorCode::kInvalidOperation));
-
     const auto restarted_finalize = hash->Finalize(output);
     ASSERT_TRUE(restarted_finalize.has_value());
     const std::vector<std::uint8_t> restarted_digest{output.begin(), output.end()};
     EXPECT_EQ(restarted_digest, tests::utility::read_bin(GetTestVectorPath("/hash/sha256_empty.bin")));
 
-    EXPECT_TRUE(hash->SingleShot(input, output).has_value());
+    ASSERT_TRUE(hash->Init().has_value());
+    ASSERT_TRUE(hash->Update(input).has_value());
+    const auto single_shot_while_active = hash->SingleShot(input, output);
+    ASSERT_FALSE(single_shot_while_active.has_value());
+    EXPECT_EQ(*single_shot_while_active.error(),
+              static_cast<score::result::ErrorCode>(CryptoErrorCode::kInvalidOperation));
+
+    ASSERT_TRUE(hash->Init().has_value());
+    EXPECT_TRUE(hash->SingleShot(input, output).has_value()) << "SingleShot after Init must end the stream";
+    const auto finalize_after_single_shot = hash->Finalize(output);
+    ASSERT_FALSE(finalize_after_single_shot.has_value());
+    EXPECT_EQ(*finalize_after_single_shot.error(),
+              static_cast<score::result::ErrorCode>(CryptoErrorCode::kStreamNotInitialized));
+
     EXPECT_TRUE(hash->Reset().has_value());
 }
 
