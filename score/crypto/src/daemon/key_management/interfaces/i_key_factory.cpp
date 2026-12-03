@@ -14,6 +14,7 @@
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_factory.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_slot_handler.hpp"
 
+#include "score/crypto/src/daemon/common/algorithm_info.hpp"
 #include "score/crypto/src/daemon/common/daemon_error.hpp"
 
 namespace score::crypto::daemon::key_management
@@ -130,6 +131,46 @@ IKeyFactory::UnwrapKeyToSlot(const KeySlotConfig& slot, const UnwrapKeyRequest& 
         return score::crypto::make_unexpected(handler_result.error());
     }
     return slot_handler.StoreKey(slot, *handler_result.value());
+}
+
+score::crypto::Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode>
+IKeyFactory::ValidateSymmetricImport(const KeyImportRequest& request) noexcept
+{
+    using score::crypto::daemon::common::DaemonErrorCode;
+
+    const auto& algorithm = request.algorithm;
+    const bool is_symmetric_key = ((algorithm.key_type == ::score::crypto::KeyType::kAes) ||
+                                   (algorithm.key_type == ::score::crypto::KeyType::kSecret)) &&
+                                  ::score::crypto::daemon::common::LookupKeySize(algorithm).has_value();
+    if (!is_symmetric_key)
+    {
+        return score::crypto::make_unexpected(DaemonErrorCode::kInvalidArgument);
+    }
+
+    // Symmetric keys have no DER or PEM encoding: raw bytes are their native
+    // format, so only no format or an explicit kRaw is accepted.
+    if (request.format.has_value() && (request.format.value() != score::crypto::FormatType::kRaw))
+    {
+        return score::crypto::make_unexpected(DaemonErrorCode::kInvalidFormat);
+    }
+
+    if (algorithm.key_type == ::score::crypto::KeyType::kAes)
+    {
+        if (request.key_data_size != ::score::crypto::daemon::common::LookupKeySize(algorithm).value_or(0U))
+        {
+            return score::crypto::make_unexpected(DaemonErrorCode::kIncompatibleKeyType);
+        }
+        return std::monostate{};
+    }
+
+    // HMAC accepts keys of any length (RFC 2104): shorter keys are zero-padded and
+    // longer ones hashed. The digest length is only a recommendation, so a non-empty
+    // key is valid; RFC 4231 test case 1 uses a 20-byte key for every SHA-2 HMAC.
+    if (request.key_data_size == 0U)
+    {
+        return score::crypto::make_unexpected(DaemonErrorCode::kIncompatibleKeyType);
+    }
+    return std::monostate{};
 }
 
 }  // namespace score::crypto::daemon::key_management
