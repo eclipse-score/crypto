@@ -20,7 +20,7 @@ namespace score::crypto::daemon::key_management
 {
 
 Expected<std::size_t, common::DaemonErrorCode> IKeyFactory::GetEncapsulationCiphertextSize(
-    const KeyEncapsulationRequest&) const
+    const AlgorithmDescriptor&) const
 {
     return make_unexpected(common::DaemonErrorCode::kUnsupportedOperation);
 }

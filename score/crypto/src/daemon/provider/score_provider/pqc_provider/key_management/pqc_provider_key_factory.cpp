@@ -50,29 +50,6 @@ Expected<const PqcProviderKeyHandler*, common::DaemonErrorCode> ValidateKemKey(
     }
     return key;
 }
-
-Expected<std::size_t, common::DaemonErrorCode> GetKemCiphertextSize(
-    common::ProviderId provider_id,
-    const key_management::KeyEncapsulationRequest& request)
-{
-    const auto info = common::LookupPqcAlgorithm(request.algorithm);
-    const auto algorithm = Algorithm(request.algorithm);
-    if (!info || info->kind != common::PqcAlgorithmKind::kKem || !algorithm.has_value())
-    {
-        return make_unexpected(common::DaemonErrorCode::kUnsupportedAlgorithm);
-    }
-    auto key = ValidateKemKey(request.public_key, provider_id, request.algorithm, key_management::KeyMaterialKind::kPublicKey);
-    if (!key.has_value())
-    {
-        return make_unexpected(key.error());
-    }
-    std::size_t size{0U};
-    if (key.value()->GetPublicKey(size) == nullptr || size != info->encoded_public_key_size_bytes)
-    {
-        return make_unexpected(common::DaemonErrorCode::kInvalidArgument);
-    }
-    return info->signature_or_ciphertext_size_bytes;
-}
 }  // namespace
 
 Expected<key_management::IKeyHandler::Sptr, common::DaemonErrorCode> PqcProviderKeyFactory::GenerateKey(
@@ -157,26 +134,40 @@ Expected<key_management::IKeyHandler::Sptr, common::DaemonErrorCode> PqcProvider
     return std::make_shared<PqcProviderKeyHandler>(nullptr, std::move(pub), h);
 }
 Expected<std::size_t, common::DaemonErrorCode> PqcProviderKeyFactory::GetEncapsulationCiphertextSize(
-    const key_management::KeyEncapsulationRequest& request) const
+    const AlgorithmDescriptor& algorithm) const
 {
-    return GetKemCiphertextSize(m_provider_id, request);
+    const auto info = common::LookupPqcAlgorithm(algorithm);
+    if (!info || info->kind != common::PqcAlgorithmKind::kKem || !Algorithm(algorithm).has_value())
+    {
+        return make_unexpected(common::DaemonErrorCode::kUnsupportedAlgorithm);
+    }
+    return info->signature_or_ciphertext_size_bytes;
 }
 
 Expected<key_management::ProviderEncapsulationResult, common::DaemonErrorCode> PqcProviderKeyFactory::EncapsulateKey(
     const key_management::KeyEncapsulationRequest& request)
 {
-    auto ciphertext_size = GetKemCiphertextSize(m_provider_id, request);
-    if (!ciphertext_size.has_value())
-    {
-        return make_unexpected(ciphertext_size.error());
-    }
-
-    const auto& key = static_cast<const PqcProviderKeyHandler&>(request.public_key);
-    std::size_t encoded_public_key_size_bytes{0U};
-    const auto* public_key = key.GetPublicKey(encoded_public_key_size_bytes);
     const auto info = common::LookupPqcAlgorithm(request.algorithm);
     const auto algorithm = Algorithm(request.algorithm);
-    std::vector<std::uint8_t> ciphertext(ciphertext_size.value());
+    if (!info || info->kind != common::PqcAlgorithmKind::kKem || !algorithm.has_value())
+    {
+        return make_unexpected(common::DaemonErrorCode::kUnsupportedAlgorithm);
+    }
+
+    const auto key =
+        ValidateKemKey(request.public_key, m_provider_id, request.algorithm, key_management::KeyMaterialKind::kPublicKey);
+    if (!key.has_value())
+    {
+        return make_unexpected(key.error());
+    }
+    std::size_t encoded_public_key_size_bytes{0U};
+    const auto* public_key = key.value()->GetPublicKey(encoded_public_key_size_bytes);
+    if (public_key == nullptr || encoded_public_key_size_bytes != info->encoded_public_key_size_bytes)
+    {
+        return make_unexpected(common::DaemonErrorCode::kInvalidArgument);
+    }
+
+    std::vector<std::uint8_t> ciphertext(info->signature_or_ciphertext_size_bytes);
     key_management::SecureKeyBytes secret(info->shared_secret_size_bytes);
     std::size_t ciphertext_length = ciphertext.size();
     std::size_t secret_length = secret.bytes.size();

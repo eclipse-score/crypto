@@ -139,13 +139,12 @@ class KemTestFactory final : public key_management::IKeyFactory
     }
 
     score::crypto::Expected<std::size_t, Error> GetEncapsulationCiphertextSize(
-        const key_management::KeyEncapsulationRequest& request) const override
+        const score::crypto::AlgorithmDescriptor& algorithm) const override
     {
         ++const_cast<KemTestFactory*>(this)->get_size_calls;
-        if (!IsSupportedKemAlgorithm(request.algorithm.name) ||
-            request.public_key.GetHandle().material_kind != key_management::KeyMaterialKind::kPublicKey)
+        if (!IsSupportedKemAlgorithm(algorithm.name))
         {
-            return score::crypto::make_unexpected(Error::kInvalidArgument);
+            return score::crypto::make_unexpected(Error::kUnsupportedAlgorithm);
         }
         return kCiphertext.size();
     }
@@ -269,7 +268,7 @@ TEST_F(KeyManagementExecutorKemTest, ImportedPublicKeyPermissionsGovernEncapsula
         EXPECT_EQ(handler.value()->GetHandle().permissions, Permission::kNone);
         EXPECT_EQ(handler.value()->GetHandle().public_key_permissions.value(), permissions);
 
-        common::RequestParameters size_request{std::string_view{kAlgorithm}, public_key_id};
+        common::RequestParameters size_request{std::string_view{kAlgorithm}};
         auto size = key_executor->Execute(
             context, {common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_GET_ENCAPSULATION_SIZE}, size_request);
         std::array<std::uint8_t, KemTestFactory::kCiphertext.size()> ciphertext_out{};
@@ -280,17 +279,15 @@ TEST_F(KeyManagementExecutorKemTest, ImportedPublicKeyPermissionsGovernEncapsula
         auto encapsulated = key_executor->Execute(
             context, {common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_ENCAPSULATE}, encapsulate_request);
 
+        ASSERT_TRUE(size.has_value());
+        EXPECT_EQ(std::get<std::uint64_t>(size.value()[0]), ciphertext.size());
         if (permissions == Permission::kAgree)
         {
-            ASSERT_TRUE(size.has_value());
-            EXPECT_EQ(std::get<std::uint64_t>(size.value()[0]), ciphertext.size());
             ASSERT_TRUE(encapsulated.has_value());
             EXPECT_EQ(encapsulated.value().size(), 3U);
         }
         else
         {
-            ASSERT_FALSE(size.has_value());
-            EXPECT_EQ(size.error(), Error::kKeyOperationNotPermitted);
             ASSERT_FALSE(encapsulated.has_value());
             EXPECT_EQ(encapsulated.error(), Error::kKeyOperationNotPermitted);
         }
@@ -359,8 +356,8 @@ TEST_F(KeyManagementExecutorKemTest, DecapsulationRegistersADeriveOnlySecret)
 TEST_P(KeyManagementExecutorKemVariantTest, RoutesAllStandardKemParameterSets)
 {
     const auto algorithm = GetParam();
-    const auto public_key = RegisterSource(key_management::KeyMaterialKind::kPublicKey, Permission::kAgree, algorithm);
-    common::RequestParameters size_request{algorithm, static_cast<std::uint64_t>(public_key)};
+    // Ciphertext capacity depends only on the KEM parameter set.
+    common::RequestParameters size_request{algorithm};
 
     auto size = key_executor->Execute(
         context,
@@ -369,6 +366,7 @@ TEST_P(KeyManagementExecutorKemVariantTest, RoutesAllStandardKemParameterSets)
     ASSERT_TRUE(size.has_value());
     EXPECT_EQ(std::get<std::uint64_t>(size.value().front()), KemTestFactory::kCiphertext.size());
 
+    const auto public_key = RegisterSource(key_management::KeyMaterialKind::kPublicKey, Permission::kAgree, algorithm);
     std::array<std::uint8_t, KemTestFactory::kCiphertext.size()> ciphertext_out{};
     common::RequestParameters encapsulate_request{
         algorithm,
@@ -410,33 +408,47 @@ TEST_P(KeyManagementExecutorKemVariantTest, RoutesAllStandardKemParameterSets)
 // KEM executor request validation
 // ---------------------------------------------------------------------------
 
+TEST_F(KeyManagementExecutorKemTest, CiphertextSizeRejectsExtraParametersAndUnsupportedAlgorithms)
+{
+    const common::OperationIdentifier operation{
+        common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_GET_ENCAPSULATION_SIZE};
+    common::RequestParameters extra_parameter{std::string_view{kAlgorithm}, std::uint64_t{1U}};
+    const auto extra = key_executor->Execute(context, operation, extra_parameter);
+    ASSERT_FALSE(extra.has_value());
+    EXPECT_EQ(extra.error(), Error::kInvalidArgument);
+
+    common::RequestParameters non_kem{std::string_view{"ML-DSA-65"}};
+    const auto unsupported = key_executor->Execute(context, operation, non_kem);
+    ASSERT_FALSE(unsupported.has_value());
+    EXPECT_EQ(unsupported.error(), Error::kUnsupportedAlgorithm);
+}
+
 TEST_F(KeyManagementExecutorKemTest, KEMValidationRejectsWrongRoleMissingPermissionAndSmallOutputBuffer)
 {
+    const common::OperationIdentifier operation{common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_ENCAPSULATE};
+    std::array<std::uint8_t, KemTestFactory::kCiphertext.size()> ciphertext_out{};
+    const auto try_encapsulate = [&](std::uint64_t key_id) {
+        common::RequestParameters request{std::string_view{kAlgorithm},
+                                          key_id,
+                                          score::cpp::span<std::uint8_t>{ciphertext_out.data(), ciphertext_out.size()}};
+        return key_executor->Execute(context, operation, request);
+    };
+
     const auto private_key = RegisterSource(key_management::KeyMaterialKind::kPrivateKey, Permission::kAgree);
-    common::RequestParameters wrong_role{std::string_view{kAlgorithm}, static_cast<std::uint64_t>(private_key)};
-    auto wrong_role_result = key_executor->Execute(
-        context,
-        {score::crypto::daemon::common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_GET_ENCAPSULATION_SIZE},
-        wrong_role);
-    ASSERT_FALSE(wrong_role_result.has_value());
-    EXPECT_EQ(wrong_role_result.error(), Error::kInvalidArgument);
+    const auto wrong_role = try_encapsulate(private_key);
+    ASSERT_FALSE(wrong_role.has_value());
+    EXPECT_EQ(wrong_role.error(), Error::kInvalidArgument);
 
     const auto non_agree_public = RegisterSource(key_management::KeyMaterialKind::kPublicKey, Permission::kExport);
-    common::RequestParameters missing_permission{std::string_view{kAlgorithm},
-                                                 static_cast<std::uint64_t>(non_agree_public)};
-    auto missing_permission_result = key_executor->Execute(
-        context,
-        {score::crypto::daemon::common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_GET_ENCAPSULATION_SIZE},
-        missing_permission);
-    ASSERT_FALSE(missing_permission_result.has_value());
-    EXPECT_EQ(missing_permission_result.error(), Error::kKeyOperationNotPermitted);
+    const auto missing_permission = try_encapsulate(non_agree_public);
+    ASSERT_FALSE(missing_permission.has_value());
+    EXPECT_EQ(missing_permission.error(), Error::kKeyOperationNotPermitted);
 
     const auto public_key = RegisterSource(key_management::KeyMaterialKind::kPublicKey, Permission::kAgree);
-    std::array<std::uint8_t, 3U> ciphertext_out{};
     common::RequestParameters small_output{
         std::string_view{kAlgorithm},
         static_cast<std::uint64_t>(public_key),
-        score::cpp::span<std::uint8_t>{ciphertext_out.data(), ciphertext_out.size()}};
+        score::cpp::span<std::uint8_t>{ciphertext_out.data(), ciphertext_out.size() - 1U}};
     auto small_output_result = key_executor->Execute(
         context, {score::crypto::daemon::common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_ENCAPSULATE}, small_output);
     ASSERT_FALSE(small_output_result.has_value());
@@ -690,7 +702,7 @@ TEST(KeyManagementFactoryKemTest, DefaultKemHooksReturnUnsupported)
     const auto private_key = MakeKey(key_management::KeyMaterialKind::kPrivateKey, Permission::kAgree);
     const std::array<std::uint8_t, 1U> ciphertext{{0x01U}};
 
-    auto size = factory.GetEncapsulationCiphertextSize({*public_key, *::score::crypto::GetAlgorithmDescriptor(kAlgorithm)});
+    auto size = factory.GetEncapsulationCiphertextSize(*::score::crypto::GetAlgorithmDescriptor(kAlgorithm));
     auto encapsulate = factory.EncapsulateKey({*public_key, *::score::crypto::GetAlgorithmDescriptor(kAlgorithm)});
     auto decapsulate = factory.DecapsulateKey(
         {*private_key, *::score::crypto::GetAlgorithmDescriptor(kAlgorithm), score::cpp::span<const std::uint8_t>{ciphertext.data(), ciphertext.size()}});
@@ -935,7 +947,7 @@ TEST(KeyManagementContextKemTest, ValidatesTypedParamsBeforeSendingARequest)
 
     EXPECT_FALSE(encapsulate.Validate().has_value());
     EXPECT_FALSE(decapsulate.Validate().has_value());
-    EXPECT_FALSE(context.GetEncapsulationCiphertextSize(encapsulate).has_value());
+    EXPECT_FALSE(context.GetEncapsulationCiphertextSize(score::crypto::AlgorithmId{}).has_value());
     EXPECT_FALSE(context.DecapsulateKey(decapsulate).has_value());
     EXPECT_TRUE(connection->requests.empty());
 }
@@ -1029,7 +1041,8 @@ TEST(KeyManagementContextKemTest, UsesDedicatedOperationsAndReturnsOnlyGuardsFor
 
     connection->replies.push_back(RecordingConnection::Success(
         {score::crypto::daemon::common::actors::OP_ACTOR_KEY_MANAGEMENT, operations::KEY_GET_ENCAPSULATION_SIZE}, {static_cast<std::uint64_t>(4U)}));
-    auto size = context.GetEncapsulationCiphertextSize(encapsulate);
+    const score::crypto::AlgorithmId algorithm{kAlgorithm};
+    auto size = context.GetEncapsulationCiphertextSize(algorithm);
     ASSERT_TRUE(size.has_value());
     EXPECT_EQ(size.value(), 4U);
 
@@ -1078,6 +1091,9 @@ TEST(KeyManagementContextKemTest, UsesDedicatedOperationsAndReturnsOnlyGuardsFor
               operations::KEY_GET_ENCAPSULATION_SIZE);
     EXPECT_EQ(connection->requests[1].operations[0].operationId.operationAction, operations::KEY_ENCAPSULATE);
     EXPECT_EQ(connection->requests[3].operations[0].operationId.operationAction, operations::KEY_DECAPSULATE);
+    const auto& size_parameters = connection->requests[0].operations[0].parameters;
+    ASSERT_EQ(size_parameters.size(), 1U);
+    EXPECT_EQ(std::get<std::string_view>(size_parameters.front()), kAlgorithm);
     EXPECT_EQ(connection->requests[1].operations[0].parameters.size(), 3U);
     EXPECT_EQ(connection->requests[3].operations[0].parameters.size(), 3U);
     EXPECT_EQ(std::get<common::DataShm>(connection->requests[1].operations[0].parameters[2]).direction,
@@ -1257,17 +1273,14 @@ TEST(KeyManagementContextKemTest, RejectsSharedSecretsAsKemInputKeys)
         .SetAlgorithm(score::crypto::AlgorithmId{kAlgorithm})
         .SetCiphertext({output.data(), output.size()});
 
-    const score::Result<std::size_t> size = context.GetEncapsulationCiphertextSize(encapsulate);
     const score::Result<score::crypto::EncapsulationResult> encapsulated =
         context.EncapsulateKey(encapsulate, {output.data(), output.size()});
     const score::Result<score::crypto::CryptoResourceGuard> decapsulated = context.DecapsulateKey(decapsulate);
 
-    ASSERT_FALSE(size.has_value());
     ASSERT_FALSE(encapsulated.has_value());
     ASSERT_FALSE(decapsulated.has_value());
     const score::result::Error invalid_argument =
         score::crypto::MakeError(score::crypto::CryptoErrorCode::kInvalidArgument);
-    EXPECT_EQ(size.error(), invalid_argument);
     EXPECT_EQ(encapsulated.error(), invalid_argument);
     EXPECT_EQ(decapsulated.error(), invalid_argument);
     EXPECT_TRUE(connection->requests.empty());

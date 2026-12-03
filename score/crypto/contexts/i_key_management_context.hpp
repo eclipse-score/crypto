@@ -136,8 +136,8 @@ class IKeyManagementContext : public IContext
     // Key Encapsulation (ephemeral, non-exportable shared secrets)
     // =========================================================================
 
-    /// @brief Query ciphertext capacity without producing a secret.
-    virtual score::Result<std::size_t> GetEncapsulationCiphertextSize(const EncapsulateKeyParams& params) = 0;
+    /// @brief Query ciphertext capacity for a KEM algorithm without supplying a key.
+    virtual score::Result<std::size_t> GetEncapsulationCiphertextSize(const AlgorithmId& algorithm) = 0;
 
     /// @brief Produce ciphertext and a non-exportable, derive-only secret guard.
     /// @param params Imported public-key resource and its KEM algorithm; requires kAgree.

@@ -72,11 +72,11 @@ class IKeyFactory
     [[nodiscard]] virtual score::crypto::Expected<IKeyHandler::Sptr, score::crypto::daemon::common::DaemonErrorCode>
     ImportKey(const KeyImportRequest& request);
 
-    /// Query ciphertext capacity without generating or registering secret material.
+    /// Query ciphertext capacity for a KEM algorithm without supplying a key.
     ///
     /// Default: returns kUnsupportedOperation.
     [[nodiscard]] virtual Expected<std::size_t, common::DaemonErrorCode> GetEncapsulationCiphertextSize(
-        const KeyEncapsulationRequest& request) const;
+        const AlgorithmDescriptor& algorithm) const;
 
     /// Return ciphertext and a fresh owning, derive-only shared-secret handler.
     /// The caller must hold an operation lease on request.public_key throughout.

@@ -64,7 +64,6 @@ inline constexpr OperationAction KEY_AGREE_TO_SLOT = 0x31;
 // KEY_GET_ENCAPSULATION_SIZE
 // Request:  data_node_id = context_id,
 //           param[0]: string — KEM algorithm
-//           param[1]: uint64 — peer public-key resource id
 // Response: status_code (SUCCESS/error)
 //           param[0]: uint64 — required ciphertext size
 // Effect:   Returns the ciphertext capacity without creating key material.

@@ -79,7 +79,7 @@ class KeyManagementContextImpl final : public IKeyManagementContext
                                               const GenerateKeyParams& params) override;
 
     // -- KEM (all secret outputs are managed, non-exportable resources) --
-    score::Result<std::size_t> GetEncapsulationCiphertextSize(const EncapsulateKeyParams& params) override;
+    score::Result<std::size_t> GetEncapsulationCiphertextSize(const AlgorithmId& algorithm) override;
     score::Result<EncapsulationResult> EncapsulateKey(const EncapsulateKeyParams& params,
                                                       score::cpp::span<uint8_t> ciphertext_out) override;
     score::Result<CryptoResourceGuard> DecapsulateKey(const DecapsulateKeyParams& params) override;

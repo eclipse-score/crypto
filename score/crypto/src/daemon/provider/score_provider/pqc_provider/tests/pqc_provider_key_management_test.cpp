@@ -510,12 +510,32 @@ TEST(PqcProviderKeyManagementTest, RoutesKemKeyGenerationToKemBackendPath)
 // KEM public-key role validation
 // ---------------------------------------------------------------------------
 
+TEST(PqcProviderKeyManagementTest, CiphertextSizeUsesOnlyKemParameterSet)
+{
+    const PqcProviderKeyFactory factory{common::ProviderId{7U}};
+    const std::pair<const char*, std::size_t> cases[]{
+        {"ML-KEM-512", 768U}, {"ML-KEM-768", 1088U}, {"ML-KEM-1024", 1568U}};
+    for (const auto& [algorithm, expected_size] : cases)
+    {
+        const auto descriptor = ::score::crypto::GetAlgorithmDescriptor(algorithm);
+        ASSERT_TRUE(descriptor.has_value());
+        const auto size = factory.GetEncapsulationCiphertextSize(*descriptor);
+        ASSERT_TRUE(size.has_value());
+        EXPECT_EQ(size.value(), expected_size);
+    }
+    const auto signature = ::score::crypto::GetAlgorithmDescriptor("ML-DSA-65");
+    ASSERT_TRUE(signature.has_value());
+    const auto unsupported = factory.GetEncapsulationCiphertextSize(*signature);
+    ASSERT_FALSE(unsupported.has_value());
+    EXPECT_EQ(unsupported.error(), common::DaemonErrorCode::kUnsupportedAlgorithm);
+}
+
 TEST(PqcProviderKeyManagementTest, KemOperationsRequireManagedPublicKeyRole)
 {
     PqcProviderKeyFactory factory{common::ProviderId{7U}};
     PqcProviderKeyHandler private_key{nullptr, {}, KemHandle(key_management::KeyMaterialKind::kPrivateKey)};
 
-    auto result = factory.GetEncapsulationCiphertextSize({private_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
+    auto result = factory.EncapsulateKey({private_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
 
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument);
@@ -531,20 +551,27 @@ TEST(PqcProviderKeyManagementTest, KemPublicKeyRequiresAgreeAndMatchingAlgorithm
     PqcProviderKeyHandler public_key{
         nullptr, std::vector<std::uint8_t>(1184U), KemHandle(key_management::KeyMaterialKind::kPublicKey)};
 
-    auto size = factory.GetEncapsulationCiphertextSize({public_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
-    ASSERT_TRUE(size.has_value());
-    EXPECT_GT(size.value(), 0U);
-
-    auto wrong_algorithm = factory.GetEncapsulationCiphertextSize({public_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-512")});
+    auto wrong_algorithm = factory.EncapsulateKey({public_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-512")});
     ASSERT_FALSE(wrong_algorithm.has_value());
     EXPECT_EQ(wrong_algorithm.error(), common::DaemonErrorCode::kInvalidArgument);
 
     auto no_agree_handle = KemHandle(key_management::KeyMaterialKind::kPublicKey);
     no_agree_handle.public_key_permissions = score::crypto::KeyOperationPermission::kExport;
     PqcProviderKeyHandler no_agree_key{nullptr, std::vector<std::uint8_t>(1184U), no_agree_handle};
-    auto no_agree = factory.GetEncapsulationCiphertextSize({no_agree_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
+    auto no_agree = factory.EncapsulateKey({no_agree_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
     ASSERT_FALSE(no_agree.has_value());
     EXPECT_EQ(no_agree.error(), common::DaemonErrorCode::kKeyOperationNotPermitted);
+}
+
+TEST(PqcProviderKeyManagementTest, EncapsulationRejectsIncorrectPublicKeyLength)
+{
+    PqcProviderKeyFactory factory{common::ProviderId{7U}};
+    const PqcProviderKeyHandler public_key{
+        nullptr, std::vector<std::uint8_t>(1U), KemHandle(key_management::KeyMaterialKind::kPublicKey)};
+
+    const auto result = factory.EncapsulateKey({public_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument);
 }
 
 TEST(PqcProviderKeyManagementTest, ImportedKemPublicKeyUsesItsPublicAgreePermission)
@@ -566,17 +593,12 @@ TEST(PqcProviderKeyManagementTest, ImportedKemPublicKeyUsesItsPublicAgreePermiss
         EXPECT_EQ(imported.value()->GetHandle().permissions, Permission::kNone);
         EXPECT_EQ(imported.value()->GetHandle().public_key_permissions.value(), permissions);
 
-        auto size = factory.GetEncapsulationCiphertextSize({*imported.value(), *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
-        if (permissions == Permission::kAgree)
-        {
-            ASSERT_TRUE(size.has_value());
-            EXPECT_EQ(size.value(), 1088U);
-        }
-        else
-        {
-            ASSERT_FALSE(size.has_value());
-            EXPECT_EQ(size.error(), common::DaemonErrorCode::kKeyOperationNotPermitted);
-        }
+        const auto result = factory.EncapsulateKey({*imported.value(), request.algorithm});
+        ASSERT_FALSE(result.has_value());
+        // With permission, validation passes and the current FFI stub reports unsupported.
+        EXPECT_EQ(result.error(), permissions == Permission::kAgree
+                                      ? common::DaemonErrorCode::kUnsupportedAlgorithm
+                                      : common::DaemonErrorCode::kKeyOperationNotPermitted);
     }
 }
 
@@ -587,10 +609,10 @@ TEST(PqcProviderKeyManagementTest, UnspecifiedPublicPermissionsRemainUnrestricte
     PqcProviderKeyHandler public_key{nullptr, std::vector<std::uint8_t>(1184U), handle};
     PqcProviderKeyFactory factory{common::ProviderId{7U}};
 
-    auto size = factory.GetEncapsulationCiphertextSize({public_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
+    const auto result = factory.EncapsulateKey({public_key, *::score::crypto::GetAlgorithmDescriptor("ML-KEM-768")});
 
-    ASSERT_TRUE(size.has_value());
-    EXPECT_EQ(size.value(), 1088U);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kUnsupportedAlgorithm);
 }
 
 TEST(PqcProviderKeyManagementTest, DecapsulationCannotUsePublicAgreePermission)

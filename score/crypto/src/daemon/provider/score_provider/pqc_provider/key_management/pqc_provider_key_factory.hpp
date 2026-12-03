@@ -50,16 +50,18 @@ class PqcProviderKeyFactory final : public key_management::IKeyFactory
     [[nodiscard]] Expected<key_management::IKeyHandler::Sptr, common::DaemonErrorCode> ImportKey(
         const key_management::KeyImportRequest&) override;
 
-    /// @brief Return the ciphertext size for an ML-KEM encapsulation request.
+    /// @brief Return the ciphertext size for an ML-KEM parameter set.
     ///
-    /// Validates that the request contains an PQC Provider ML-KEM public key
-    /// owned by this provider and permitted for key agreement. Does not create
-    /// or register key material.
+    /// Validates the algorithm kind and provider support. The size depends
+    /// only on the parameter set; no key or key permissions are required.
     [[nodiscard]] Expected<std::size_t, common::DaemonErrorCode> GetEncapsulationCiphertextSize(
-        const key_management::KeyEncapsulationRequest&) const override;
+        const AlgorithmDescriptor& algorithm) const override;
 
-    /// @brief Encapsulate to an PQC Provider ML-KEM public key.
+    /// @brief Encapsulate to a PQC Provider ML-KEM public key.
     ///
+    /// Validates that the public key belongs to this provider, matches the
+    /// requested algorithm, and is permitted for key agreement. Requires the
+    /// algorithm-defined public-key size.
     /// Returns the ciphertext and an owning, derive-only shared-secret handler.
     /// The caller registers the handler with KeyManagementService.
     [[nodiscard]] Expected<key_management::ProviderEncapsulationResult, common::DaemonErrorCode> EncapsulateKey(

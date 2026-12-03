@@ -211,8 +211,8 @@ ML-KEM encapsulation and decapsulation are key-management operations. The client
 supplies managed public or private key resources:
 
 - ``GetEncapsulationCiphertextSize()`` queries the required ciphertext capacity
-  for a managed public key.
-- ``EncapsulateKey()`` uses that public key and writes public ciphertext to a
+  for a KEM algorithm. It does not require a key or key permissions.
+- ``EncapsulateKey()`` uses a managed public key and writes public ciphertext to a
   caller-owned buffer. It returns an ``EncapsulationResult`` containing the
   ciphertext length and a ``CryptoResourceGuard`` for the provider-held shared
   secret.

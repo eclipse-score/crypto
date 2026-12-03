@@ -416,7 +416,6 @@ Permissions are enforced by the daemon at context creation time. Each
    DeriveKey()                            → kDerive (on source key)
    ExportKey()                            → kExport
    AgreeKey()                             → kAgree
-   GetEncapsulationCiphertextSize()       → kAgree
    EncapsulateKey()                       → kAgree
    DecapsulateKey()                       → kAgree
 

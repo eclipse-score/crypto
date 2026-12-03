@@ -65,7 +65,6 @@ class KeyManagementExecutor final
     std::shared_ptr<IKeyExporter> m_exporter;
 
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleGetEncapsulationCiphertextSize(
-        const KeyMgmtExecutionContext& ctx,
         const common::RequestParameters& request);
 
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleEncapsulateKey(

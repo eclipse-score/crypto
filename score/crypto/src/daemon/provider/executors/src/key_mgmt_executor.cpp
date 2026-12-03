@@ -89,7 +89,7 @@ Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorC
     }
     if (action == km_ops::KEY_GET_ENCAPSULATION_SIZE)
     {
-        return HandleGetEncapsulationCiphertextSize(ctx, request);
+        return HandleGetEncapsulationCiphertextSize(request);
     }
     if (action == km_ops::KEY_ENCAPSULATE)
     {
@@ -402,21 +402,17 @@ Expected<data_manager::DataNodeId, Error> KeyManagementExecutor::RegisterOutput(
 //
 // Parameter layout:
 //   request[0] = algorithm (string_view)
-//   request[1] = peer public-key node id (uint64_t)
 // ---------------------------------------------------------------------------
 
 Expected<common::ResponseParameters, Error> KeyManagementExecutor::HandleGetEncapsulationCiphertextSize(
-    const KeyMgmtExecutionContext& ctx,
     const common::RequestParameters& request)
 {
-    if (request.size() != 2U)
+    if (request.size() != 1U)
     {
         return make_unexpected(Error::kInvalidArgument);
     }
     const auto algorithm = km_parse::ExtractAlgorithm(request, 0U);
-    const auto key_id = km_parse::ExtractUint64(request, 1U);
-    if ((!algorithm.has_value()) || (!ValidAlgorithm(algorithm.value())) || (!key_id.has_value()) ||
-        (key_id.value() == 0U))
+    if (!algorithm.has_value() || !ValidAlgorithm(algorithm.value()))
     {
         return make_unexpected(Error::kInvalidArgument);
     }
@@ -425,23 +421,7 @@ Expected<common::ResponseParameters, Error> KeyManagementExecutor::HandleGetEnca
     {
         return make_unexpected(Error::kUnsupportedAlgorithm);
     }
-    auto entry = m_service->AcquireKeyForOperation(ctx.client_id, key_id.value(), ctx.provider_id, Permission::kAgree);
-    if (!entry.has_value())
-    {
-        return make_unexpected(entry.error());
-    }
-    const auto& key = *entry.value()->GetKeyHandler();
-    if (key.GetHandle().algorithm.name != algorithm.value())
-    {
-        return make_unexpected(Error::kInvalidArgument);
-    }
-
-    if (key.GetHandle().material_kind != km::KeyMaterialKind::kPublicKey)
-    {
-        return make_unexpected(Error::kInvalidArgument);
-    }
-    const km::KeyEncapsulationRequest params{key, *descriptor};
-    auto size = m_factory->GetEncapsulationCiphertextSize(params);
+    auto size = m_factory->GetEncapsulationCiphertextSize(*descriptor);
     if (!size.has_value())
     {
         return make_unexpected(size.error());
@@ -495,7 +475,7 @@ Expected<common::ResponseParameters, Error> KeyManagementExecutor::HandleEncapsu
         return make_unexpected(Error::kInvalidArgument);
     }
     const km::KeyEncapsulationRequest params{key, *descriptor};
-    auto size = m_factory->GetEncapsulationCiphertextSize(params);
+    auto size = m_factory->GetEncapsulationCiphertextSize(*descriptor);
     if (!size.has_value())
     {
         return make_unexpected(size.error());

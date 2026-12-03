@@ -695,19 +695,17 @@ score::Result<KeySlotInfo> KeyManagementContextImpl::GetKeySlotInfo(const Crypto
 // KEM
 // ---------------------------------------------------------------------------
 
-score::Result<std::size_t> KeyManagementContextImpl::GetEncapsulationCiphertextSize(const EncapsulateKeyParams& params)
+score::Result<std::size_t> KeyManagementContextImpl::GetEncapsulationCiphertextSize(const AlgorithmId& algorithm)
 {
-    auto valid = params.Validate();
-    if (!valid.has_value())
+    if (algorithm.empty() || algorithm.truncated())
     {
-        return score::Result<std::size_t>{score::unexpect, valid.error()};
+        return score::Result<std::size_t>{score::unexpect, MakeError(CryptoErrorCode::kInvalidArgument)};
     }
     auto reply = ExecuteKeyManagementRequest(
         proto::ControlRequestBuilder()
             .forDataNodeId(m_context_id)
             .operation({actors::OP_ACTOR_KEY_MANAGEMENT, keymgmt_ops::KEY_GET_ENCAPSULATION_SIZE})
-            .with_in_string(params.algorithm)
-            .with_in_val_uint64(params.peer_public_key.id)
+            .with_in_string(algorithm)
             .build(),
         1U);
     if (!reply.has_value())
