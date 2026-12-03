@@ -501,7 +501,7 @@
                   
   <section id="key-management-architecture">
 <span id="crypto-key-management-architecture"></span><h1>Key Management Architecture<a class="headerlink" href="#key-management-architecture" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-f86d8c0a">
+<div class="need_container docutils container" id="SNCB-5352add9">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_comp table" id="comp__crypto_key_management">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -644,7 +644,7 @@ injects the shared <code class="docutils literal notranslate"><span class="pre">
 <p>The following diagram shows the key class relationships:</p>
 <figure class="align-center" id="id4">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-4d889bd1644764ade2dd31e9bd6742fa31f4767f.svg" type="image/svg+xml" style="width:7785px;height:2838px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-c55156d037b5d43540ef7c4b5c740f6c47804c10.svg" type="image/svg+xml" style="width:7785px;height:2838px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 20 </span><span class="caption-text">Key Management — Class Diagram</span><a class="headerlink" href="#id4" title="Link to this image">#</a></p>
 </figcaption>
@@ -657,7 +657,7 @@ key generation, key load with deduplication, MAC context creation with key
 binding, MAC streaming, and crash cleanup:</p>
 <figure class="align-center" id="id5">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-ef8cfa89bb3e6a2a64b5afbd3a717e65e5b4994f.svg" type="image/svg+xml" style="width:5227px;height:812px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-55db895018e43c02f38d758517147a9640508d54.svg" type="image/svg+xml" style="width:5227px;height:812px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 21 </span><span class="caption-text">Key Management — Sequence Diagrams</span><a class="headerlink" href="#id5" title="Link to this image">#</a></p>
 </figcaption>
@@ -901,10 +901,9 @@ the <code class="docutils literal notranslate"><span class="pre">OpenSslKeyHandl
 <ol class="arabic simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">MediatorImpl::ForwardSingleOperation</span></code> looks up the <code class="docutils literal notranslate"><span class="pre">ContextDataNode</span></code>
 by <code class="docutils literal notranslate"><span class="pre">context_node_id</span></code> → <code class="docutils literal notranslate"><span class="pre">MacHandlerImpl::Execute(MAC_UPDATE,</span> <span class="pre">params)</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor::Execute</span></code> validates the stream transition
-(<code class="docutils literal notranslate"><span class="pre">IDLE</span> <span class="pre">→</span> <span class="pre">STREAM_INITIALIZED</span></code> on first update; <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED</span> <span class="pre">→</span> <span class="pre">STREAM_ACTIVE</span></code>
-on subsequent updates), resolves <code class="docutils literal notranslate"><span class="pre">param[0]</span></code> to a byte span and calls
-<code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::UpdateMac(data)</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor::Execute</span></code> moves the stream from <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED</span></code> to <code class="docutils literal notranslate"><span class="pre">STREAM_ACTIVE</span></code> on the first update and leaves <code class="docutils literal notranslate"><span class="pre">STREAM_ACTIVE</span></code> unchanged on later ones.
+An update in <code class="docutils literal notranslate"><span class="pre">IDLE</span></code> is rejected with <code class="docutils literal notranslate"><span class="pre">kInvalidStreamOperation</span></code>.
+It then resolves <code class="docutils literal notranslate"><span class="pre">param[0]</span></code> to a byte span and calls <code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::UpdateMac(data)</span></code>.</p></li>
 <li><p>The handler calls <code class="docutils literal notranslate"><span class="pre">EVP_MAC_update(m_ctx,</span> <span class="pre">data,</span> <span class="pre">len)</span></code> to feed the chunk into the running HMAC.</p></li>
 </ol>
 <p><code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code>:</p>
