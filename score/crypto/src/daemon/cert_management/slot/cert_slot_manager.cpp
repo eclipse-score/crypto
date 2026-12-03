@@ -108,6 +108,11 @@ score::crypto::Expected<ICertSlotHandler::Sptr, Error> CertSlotManager::GetTrust
     return GetOrCreate(slot);
 }
 
+CertificateRevision CertSlotManager::GetCertificateRevisionForTrustStore(CertSlotHandle slot)
+{
+    return GetCertificateRevision(slot);
+}
+
 // ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------

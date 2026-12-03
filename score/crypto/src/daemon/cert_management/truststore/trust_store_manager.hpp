@@ -266,13 +266,16 @@ class TrustStoreManager
     /// @param handle    Target trust store.
     /// @param slot      Member slot receiving the CRL.
     /// @param crl       Validated CRL; its bytes must not be empty.
+    /// @param certificate_revision Revision of the slot certificate the CRL was validated against.
     /// @param client_id Calling client, used for the write-permission check.
     /// @return success, or kInvalidResourceId, kInvalidArgument (empty CRL), kAccessDenied,
-    ///         kUnsupportedOperation, or a slot I/O error.
+    ///         kUnsupportedOperation, kResourceBusy (the slot's certificate changed since
+    ///         @p certificate_revision), or a slot I/O error.
     [[nodiscard]] score::crypto::Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode>
     StoreCrlForMember(TrustStoreHandle handle,
                       CertSlotHandle slot,
                       const CrlData& crl,
+                      CertificateRevision certificate_revision,
                       data_manager::ClientId client_id);
 
     /// @brief Delete the persistent CRL of an exclusive trust store member slot.

@@ -155,8 +155,61 @@ cc_test(
 )
 
 cc_test(
+    name = "trust_store_context_factory_test",
+    srcs = ["context/trust_store/context_factory_test.cpp"],
+    deps = [
+        ":cert_management",
+        ":cert_management_context",
+        ":cert_management_daemon_headers",
+        ":cert_management_headers",
+        ":cert_management_internal_headers",
+        ":cert_management_runtime_headers",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common/context:context_types",
+        "//score/crypto/src/daemon/config:config_types",
+        "//score/crypto/src/daemon/data_manager",
+        "//score/crypto/src/daemon/provider:provider_headers",
+        "//score/crypto/src/daemon/provider:provider_manager",
+        "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "management_executor_test",
     srcs = ["context/management/executor_test.cpp"],
+    data = [
+        "//score/tests/config:logging.json",
+        "//score/tests/test_vectors/certificate:basic",
+    ],
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":cert_management",
+        ":cert_management_context",
+        ":cert_management_daemon_headers",
+        ":cert_management_headers",
+        ":cert_management_internal_headers",
+        ":cert_management_operations",
+        ":cert_management_runtime_headers",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common/storage:kv_deployment",
+        "//score/crypto/src/daemon/config:config_types",
+        "//score/crypto/src/daemon/data_manager",
+        "//score/crypto/src/daemon/provider:provider_manager",
+        "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
+        "//score/crypto/src/daemon/provider/score_provider/openssl:openssl_cert_management_headers",
+        "//score/crypto/src/daemon/provider/score_provider/openssl:openssl_cert_parser_library",
+        "//score/tests/utility:utility",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "trust_store_executor_test",
+    srcs = ["context/trust_store/executor_test.cpp"],
     data = [
         "//score/tests/config:logging.json",
         "//score/tests/test_vectors/certificate:basic",
@@ -319,7 +372,10 @@ cc_library(
         "query/get_cert_slot_object_query.hpp",
         "query/get_certificate_object_query.hpp",
         "query/get_certificate_public_key_query.hpp",
+        "query/get_trust_store_member_id_list_query.hpp",
+        "query/get_trust_store_member_object_query.hpp",
         "resolver/cert_slot_resource_resolver.hpp",
+        "resolver/trust_store_resource_resolver.hpp",
     ],
     visibility = [
         "//score/crypto/src/daemon:__pkg__",
@@ -346,15 +402,23 @@ cc_library(
 cc_library(
     name = "cert_management_context",
     srcs = [
+        "context/crl_validation.cpp",
         "context/management/context_factory.cpp",
         "context/management/context_handler.cpp",
         "context/management/executor.cpp",
+        "context/trust_store/context_factory.cpp",
+        "context/trust_store/context_handler.cpp",
+        "context/trust_store/executor.cpp",
     ],
     hdrs = [
         "context/cert_execution_context.hpp",
+        "context/crl_validation.hpp",
         "context/management/context_factory.hpp",
         "context/management/context_handler.hpp",
         "context/management/executor.hpp",
+        "context/trust_store/context_factory.hpp",
+        "context/trust_store/context_handler.hpp",
+        "context/trust_store/executor.hpp",
     ],
     linkstatic = True,
     visibility = [
@@ -385,9 +449,12 @@ cc_library(
         "cert_management_module.cpp",
         "core/cert_entry.cpp",
         "resolver/cert_slot_resource_resolver.cpp",
+        "resolver/trust_store_resource_resolver.cpp",
         "query/get_cert_slot_object_query.cpp",
         "query/get_certificate_object_query.cpp",
         "query/get_certificate_public_key_query.cpp",
+        "query/get_trust_store_member_id_list_query.cpp",
+        "query/get_trust_store_member_object_query.cpp",
         "core/cert_management_service.cpp",
         "core/cert_registry.cpp",
         "interfaces/i_cert_slot_handler.cpp",
