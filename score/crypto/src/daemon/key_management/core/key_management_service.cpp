@@ -18,6 +18,7 @@
 #include "score/crypto/src/daemon/common/key_compatibility.hpp"
 #include "score/crypto/src/daemon/data_manager/data_node_accessor.hpp"
 #include "score/crypto/src/daemon/key_management/core/key_entry.hpp"
+#include "score/crypto/src/daemon/key_management/core/key_management_authorization.hpp"
 #include "score/crypto/src/daemon/key_management/nodes/key_data_node.hpp"
 #include "score/crypto/src/daemon/key_management/nodes/key_slot_data_node.hpp"
 
@@ -320,6 +321,66 @@ Expected<IKeySlotHandler::Sptr, score::crypto::daemon::common::DaemonErrorCode> 
 }
 
 // ---------------------------------------------------------------------------
+// AuthorizeKeyOperation
+// ---------------------------------------------------------------------------
+
+Expected<std::monostate, common::DaemonErrorCode> KeyManagementService::AuthorizeKeyOperation(
+    const ProviderKeyHandle& handle,
+    score::crypto::KeyOperationPermission permission,
+    std::optional<score::crypto::FormatType> export_format) const
+{
+    const auto permissions = permission == score::crypto::KeyOperationPermission::kExport && export_format.has_value()
+                                 ? PermissionSetForExport(handle, export_format.value())
+                                 : PermissionSetForOperation(handle, permission);
+    if (!score::crypto::HasPermission(permissions, permission))
+    {
+        return make_unexpected(common::DaemonErrorCode::kKeyOperationNotPermitted);
+    }
+    return std::monostate{};
+}
+
+// ---------------------------------------------------------------------------
+// AcquireKeyForOperation
+// ---------------------------------------------------------------------------
+
+Expected<std::shared_ptr<KeyEntry>, common::DaemonErrorCode> KeyManagementService::AcquireKeyForOperation(
+    data_manager::ClientId client_id,
+    data_manager::DataNodeId key_node_id,
+    common::ProviderId provider_id,
+    score::crypto::KeyOperationPermission permission,
+    std::optional<score::crypto::FormatType> export_format) const
+{
+    if (provider_id == common::kInvalidProviderId)
+    {
+        return make_unexpected(common::DaemonErrorCode::kInvalidArgument);
+    }
+    auto accessor = m_data_manager->getNodeAccessor(client_id, key_node_id);
+    if (!accessor.has_value())
+    {
+        return make_unexpected(common::DaemonErrorCode::kInvalidResourceId);
+    }
+    auto node = std::move(accessor.value()).downCast<KeyDataNode>();
+    if (!node.has_value() || !node.value()->GetKeyEntry())
+    {
+        return make_unexpected(common::DaemonErrorCode::kInvalidResourceId);
+    }
+    auto entry = node.value()->GetKeyEntry();
+    const auto& handler = *entry->GetKeyHandler();
+    if (entry->GetProviderId() != provider_id || handler.GetProviderId() != provider_id ||
+        handler.GetHandle().provider_id != provider_id)
+    {
+        return make_unexpected(common::DaemonErrorCode::kInvalidArgument);
+    }
+
+    const auto authorized = AuthorizeKeyOperation(handler.GetHandle(), permission, export_format);
+    if (!authorized.has_value())
+    {
+        return make_unexpected(authorized.error());
+    }
+    return entry;
+}
+
+// ---------------------------------------------------------------------------
 // ResolveKeyForOperation
 // ---------------------------------------------------------------------------
 
@@ -339,8 +400,8 @@ KeyManagementService::ResolveKeyForOperation(data_manager::ClientId client_id,
         return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidResourceId);
     }
 
-    auto key_node = ref_acc.value()->GetKeyEntry();
-    if (!key_node)
+    auto key_entry = ref_acc.value()->GetKeyEntry();
+    if (!key_entry)
     {
         return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInternalError);
     }
@@ -349,7 +410,7 @@ KeyManagementService::ResolveKeyForOperation(data_manager::ClientId client_id,
     // alive for the duration of the operation so a concurrent release from
     // another context cannot run ~KeyEntry -> IKeyHandler::Release() and free the
     // key material mid-use.
-    return key_node;
+    return key_entry;
 }
 
 // ---------------------------------------------------------------------------
@@ -614,15 +675,13 @@ Expected<KeyBindingResult, score::crypto::daemon::common::DaemonErrorCode> KeyMa
         return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
     }
 
-    const auto granted = GrantedPermissionsFor(handle.value(), required.value());
-    if (!score::crypto::HasPermission(granted, required.value()))
+    const auto authorized = AuthorizeKeyOperation(handle.value(), required.value());
+    if (!authorized.has_value())
     {
         score::mw::log::LogError() << LOG_PREFIX << "BindAndAuthorize: key does not permit this operation"
                                    << " (key_node_id=" << request.key_node_id
-                                   << ", required=" << static_cast<std::uint32_t>(required.value())
-                                   << ", granted=" << static_cast<std::uint32_t>(granted) << ")";
-        return score::crypto::make_unexpected(
-            score::crypto::daemon::common::DaemonErrorCode::kKeyOperationNotPermitted);
+                                   << ", required=" << static_cast<std::uint32_t>(required.value()) << ")";
+        return score::crypto::make_unexpected(authorized.error());
     }
 
     // The key must also fit the algorithm: an EC key on another curve, an AES

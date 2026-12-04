@@ -935,6 +935,7 @@ TEST_F(OpenSslKeyHandlerTest, ImportKey_PublicOnlyEcKey_DropsPrivateHalfPermissi
 
     ASSERT_TRUE(result.has_value()) << "A public-only EC key is a legitimate import";
     const auto& handle = result.value()->GetHandle();
+    EXPECT_EQ(handle.material_kind, km::KeyMaterialKind::kPublicKey);
 
     EXPECT_TRUE(handle.is_asymmetric);
     EXPECT_EQ(handle.key_size, common::EcFieldSize(req.algorithm));
@@ -1012,6 +1013,7 @@ TEST_F(OpenSslKeyHandlerTest, ImportRawEcPublicKey_P384_IsVerifyOnly)
 
     ASSERT_TRUE(result.has_value()) << "A valid uncompressed point is a legitimate public-key import";
     const auto& handle = result.value()->GetHandle();
+    EXPECT_EQ(handle.material_kind, km::KeyMaterialKind::kPublicKey);
 
     EXPECT_TRUE(handle.is_asymmetric);
     EXPECT_FALSE(score::crypto::HasPermission(handle.permissions, score::crypto::KeyOperationPermission::kSign))
