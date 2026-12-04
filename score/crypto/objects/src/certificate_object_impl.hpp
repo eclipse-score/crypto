@@ -53,6 +53,8 @@ class CertificateObjectImpl final : public ICertificateObject
     CertificateObjectImpl(CryptoResourceId id,
                           std::string subject,
                           std::string issuer,
+                          DistinguishedName subject_dn,
+                          DistinguishedName issuer_dn,
                           std::string serial_number,
                           std::array<uint8_t, kSha256FingerprintSize> fingerprint,
                           int64_t not_before,
@@ -78,6 +80,8 @@ class CertificateObjectImpl final : public ICertificateObject
     // ICertificateObject
     std::string_view GetSubject() const noexcept override;
     std::string_view GetIssuer() const noexcept override;
+    const DistinguishedName& GetSubjectDn() const noexcept override;
+    const DistinguishedName& GetIssuerDn() const noexcept override;
     int64_t GetNotBefore() const noexcept override;
     int64_t GetNotAfter() const noexcept override;
     AlgorithmId GetPublicKeyAlgorithm() const noexcept override;
@@ -91,6 +95,8 @@ class CertificateObjectImpl final : public ICertificateObject
     CryptoResourceId m_id;
     std::string m_subject;
     std::string m_issuer;
+    DistinguishedName m_subject_dn;
+    DistinguishedName m_issuer_dn;
     std::string m_serial_number;
     std::array<uint8_t, kSha256FingerprintSize> m_fingerprint{};
     int64_t m_not_before;

@@ -609,6 +609,8 @@ inline constexpr std::size_t kCertCrlNextUpdateIdx = 13U;
 inline constexpr std::size_t kCertCrlNumberIdx = 14U;
 inline constexpr std::size_t kCertSpkiSizeIdx = 15U;
 inline constexpr std::size_t kCertPublicKeyAlgorithmIdx = 16U;
+inline constexpr std::size_t kCertSubjectDnIdx = 17U;
+inline constexpr std::size_t kCertIssuerDnIdx = 18U;
 
 // Parameter indices of the GET_CERT_SLOT_OBJECT response (BuildCertSlotInfoResponse on the daemon).
 inline constexpr std::size_t kSlotStateIdx = 0U;
@@ -694,11 +696,13 @@ score::Result<std::unique_ptr<ICertificateObject>> CryptoContextImpl::GetCertifi
     auto has_crl = validator.getParameterAt<std::uint8_t>(0U, kCertHasCrlIdx);
     auto spki_size = validator.getParameterAt<std::uint64_t>(0U, kCertSpkiSizeIdx);
     auto spki_algorithm = validator.getParameterAt<daemon_common::OwnedString>(0U, kCertPublicKeyAlgorithmIdx);
+    auto subject_dn = validator.getParameterAt<DistinguishedName>(0U, kCertSubjectDnIdx);
+    auto issuer_dn = validator.getParameterAt<DistinguishedName>(0U, kCertIssuerDnIdx);
     std::array<std::uint8_t, kSha256FingerprintSize> fingerprint{};
     const bool fingerprint_ok = ReadFingerprint(validator, kCertFingerprintIdx, fingerprint);
     if (!subject.has_value() || !issuer.has_value() || !serial.has_value() || !not_before.has_value() ||
         !not_after.has_value() || !has_crl.has_value() || has_crl.value() > 1U || !fingerprint_ok ||
-        !spki_size.has_value() || !spki_algorithm.has_value())
+        !spki_size.has_value() || !spki_algorithm.has_value() || !subject_dn.has_value() || !issuer_dn.has_value())
     {
         return ResultType{score::unexpect,
                           MakeError(CryptoErrorCode::kOperationFailed, "GetCertificateObject: response incomplete")};
@@ -725,6 +729,8 @@ score::Result<std::unique_ptr<ICertificateObject>> CryptoContextImpl::GetCertifi
     return std::make_unique<CertificateObjectImpl>(id,
                                                    std::move(subject.value()),
                                                    std::move(issuer.value()),
+                                                   std::move(subject_dn.value()),
+                                                   std::move(issuer_dn.value()),
                                                    std::move(serial.value()),
                                                    fingerprint,
                                                    static_cast<std::int64_t>(not_before.value()),

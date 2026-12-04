@@ -90,7 +90,7 @@ score::crypto::Expected<protocol::ControlResponse, score::crypto::CryptoErrorCod
     }
 
     const auto bytes = std::move(serialized).value();
-    if (bytes.size() > ipc::kMaxPayloadBytes)
+    if (bytes.size() > ipc::kMaxRequestPayloadBytes)
     {
         m_pending_call_registry.FailCall(request_id, call, score::crypto::CryptoErrorCode::kInvalidArgument);
         return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidArgument);

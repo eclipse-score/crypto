@@ -134,7 +134,7 @@ score::crypto::Expected<std::shared_ptr<WorkItem>, score::crypto::daemon::common
     const score::crypto::ipc::protocol::IControlCodec& codec,
     const std::chrono::steady_clock::time_point received_at) noexcept
 {
-    if (serialized_request.size() > ipc::kMaxPayloadBytes)
+    if (serialized_request.size() > ipc::kMaxRequestPayloadBytes)
     {
         return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
     }

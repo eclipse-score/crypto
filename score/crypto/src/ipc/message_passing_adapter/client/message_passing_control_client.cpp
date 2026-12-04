@@ -58,9 +58,9 @@ score::cpp::pmr::unique_ptr<score::message_passing::IClientConnection> CreateCon
 {
     const score::message_passing::ServiceProtocolConfig protocol_config{
         service_identifier,
-        ipc::kMaxPayloadBytes,
-        ipc::kMaxPayloadBytes,
-        ipc::kMaxPayloadBytes,
+        ipc::kMaxRequestPayloadBytes,
+        ipc::kMaxResponsePayloadBytes,
+        ipc::kMaxResponsePayloadBytes,
     };
     return factory.Create(protocol_config, BuildClientConfig());
 }

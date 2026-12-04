@@ -19,11 +19,18 @@
 namespace score::crypto::ipc::protocol_config
 {
 
-/// @brief Maximum serialized control message size in bytes.
-/// @details Must not exceed the payload limit of the transport.
+/// @brief Maximum serialized client-to-daemon control request size in bytes.
+/// @details Must not exceed the request payload limit of the transport.
 /// @note This is currently limited by a limit imposed by the underlying score message_passing implementation
 // See: score/crypto/src/ipc/message_passing_adapter/ipc_config.h
-inline constexpr std::uint16_t kMaxSerializedBytes = 2U * 1024U;
+inline constexpr std::uint16_t kMaxSerializedRequestBytes = 2U * 1024U;
+
+/// @brief Maximum serialized daemon-to-client control response size in bytes.
+/// @details Must not exceed the response payload limit of the transport. Responses carry variable-size
+/// metadata such as structured certificate subject and issuer names and therefore use a larger bound
+/// than requests.
+// See: score/crypto/src/ipc/message_passing_adapter/ipc_config.h
+inline constexpr std::uint16_t kMaxSerializedResponseBytes = 8U * 1024U;
 
 }  // namespace score::crypto::ipc::protocol_config
 

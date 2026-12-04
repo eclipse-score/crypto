@@ -12,25 +12,33 @@
  ********************************************************************************/
 
 #include "score/crypto/src/daemon/provider/score_provider/openssl/cert_management/openssl_cert_parser.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/openssl/detail/openssl_distinguished_name.hpp"
+#include "score/crypto/types/distinguished_name.hpp"
 
 #include <gtest/gtest.h>
 
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
+#include <openssl/err.h>
 #include <openssl/evp.h>
+#include <openssl/objects.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -339,6 +347,509 @@ std::vector<uint8_t> X509ToPem(X509* cert)
     char* data = nullptr;
     const long len = BIO_get_mem_data(bio.get(), &data);
     return {reinterpret_cast<const uint8_t*>(data), reinterpret_cast<const uint8_t*>(data) + len};
+}
+
+// ---------------------------------------------------------------------------
+// Structured distinguished names — hermetic certificates with explicit ASN.1 value tags.
+// ---------------------------------------------------------------------------
+
+namespace dn_oids = score::crypto::distinguished_name_oids;
+using score::crypto::DistinguishedName;
+using score::crypto::daemon::provider::openssl::detail::ExtractDistinguishedName;
+using X509NamePtr = std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)>;
+
+bool AddNameAttribute(X509_NAME* name,
+                      std::string_view oid,
+                      std::string_view value,
+                      int tag = V_ASN1_UTF8STRING,
+                      int set = 0)
+{
+    if (name == nullptr || value.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    {
+        return false;
+    }
+    const std::string numeric_oid{oid};
+    return X509_NAME_add_entry_by_txt(name,
+                                      numeric_oid.c_str(),
+                                      tag,
+                                      reinterpret_cast<const unsigned char*>(value.data()),
+                                      static_cast<int>(value.size()),
+                                      -1,
+                                      set) == 1;
+}
+
+// Independent expected TLV bytes: no AttributeTypeAndValue sequence or OID is included.
+std::vector<std::uint8_t> ExpectedStringDer(std::uint8_t tag, std::string_view value)
+{
+    std::vector<std::uint8_t> der{tag};
+    if (value.size() < 128U)
+    {
+        der.push_back(static_cast<std::uint8_t>(value.size()));
+    }
+    else
+    {
+        std::vector<std::uint8_t> length_bytes;
+        for (auto length = value.size(); length != 0U; length >>= 8U)
+        {
+            length_bytes.push_back(static_cast<std::uint8_t>(length & 0xFFU));
+        }
+        der.push_back(static_cast<std::uint8_t>(0x80U | length_bytes.size()));
+        der.insert(der.end(), length_bytes.rbegin(), length_bytes.rend());
+    }
+    der.insert(der.end(), value.begin(), value.end());
+    return der;
+}
+
+// Compare against decoded X509_NAME entries, not insertion order: DER sorts each RDN's SET.
+void ExpectMatchesDecodedName(const DistinguishedName& actual, const X509_NAME* decoded_name)
+{
+    ASSERT_NE(decoded_name, nullptr);
+    const int count = X509_NAME_entry_count(decoded_name);
+    ASSERT_GE(count, 0);
+    std::size_t rdn_index = 0U;
+    std::size_t attribute_index = 0U;
+    int previous_set = -1;
+    for (int index = 0; index < count; ++index)
+    {
+        X509_NAME_ENTRY* entry = X509_NAME_get_entry(decoded_name, index);
+        ASSERT_NE(entry, nullptr);
+        const int set = X509_NAME_ENTRY_set(entry);
+        ASSERT_GE(set, 0);
+        if (index != 0 && set != previous_set)
+        {
+            ASSERT_LT(rdn_index, actual.rdns.size());
+            EXPECT_EQ(actual.rdns[rdn_index].size(), attribute_index);
+            ++rdn_index;
+            attribute_index = 0U;
+        }
+        ASSERT_LT(rdn_index, actual.rdns.size());
+        ASSERT_LT(attribute_index, actual.rdns[rdn_index].size());
+        const auto& attribute = actual.rdns[rdn_index][attribute_index];
+        const ASN1_OBJECT* object = X509_NAME_ENTRY_get_object(entry);
+        ASSERT_NE(object, nullptr);
+        const std::unique_ptr<ASN1_OBJECT, decltype(&ASN1_OBJECT_free)> expected_oid{
+            OBJ_txt2obj(attribute.oid.c_str(), 1), &ASN1_OBJECT_free};
+        ASSERT_TRUE(expected_oid);
+        EXPECT_EQ(OBJ_cmp(object, expected_oid.get()), 0);
+
+        const ASN1_STRING* value = X509_NAME_ENTRY_get_data(entry);
+        ASSERT_NE(value, nullptr);
+        const int length = ASN1_STRING_length(value);
+        ASSERT_GE(length, 0);
+        const unsigned char* data = ASN1_STRING_get0_data(value);
+        ASSERT_TRUE(length == 0 || data != nullptr);
+        const std::string_view bytes =
+            length == 0 ? std::string_view{}
+                        : std::string_view{reinterpret_cast<const char*>(data), static_cast<std::size_t>(length)};
+        EXPECT_EQ(attribute.der_value, ExpectedStringDer(static_cast<std::uint8_t>(ASN1_STRING_type(value)), bytes));
+        ++attribute_index;
+        previous_set = set;
+    }
+    if (count == 0)
+    {
+        EXPECT_TRUE(actual.rdns.empty());
+    }
+    else
+    {
+        ASSERT_LT(rdn_index, actual.rdns.size());
+        EXPECT_EQ(actual.rdns[rdn_index].size(), attribute_index);
+        EXPECT_EQ(actual.rdns.size(), rdn_index + 1U);
+    }
+}
+
+class DistinguishedNameParserTest : public ::testing::TestWithParam<FormatType>
+{
+  protected:
+    static void SetUpTestSuite()
+    {
+        s_key = GenerateRsaKey();
+        ASSERT_TRUE(s_key);
+    }
+
+    static void TearDownTestSuite()
+    {
+        s_key.reset();
+    }
+
+    void SetUp() override
+    {
+        ASSERT_TRUE(s_key);
+        cert_ = MakeSelfSignedCert(s_key.get(), "Structured-name-test");
+        ASSERT_TRUE(cert_);
+        subject_.reset(X509_NAME_new());
+        issuer_.reset(X509_NAME_new());
+        ASSERT_TRUE(subject_);
+        ASSERT_TRUE(issuer_);
+        ASSERT_TRUE(AddNameAttribute(issuer_.get(), dn_oids::kCommonName, "Certificate issuer"));
+        ASSERT_EQ(ASN1_TIME_set_string(X509_getm_notBefore(cert_.get()), "20200101000000Z"), 1);
+        ASSERT_EQ(ASN1_TIME_set_string(X509_getm_notAfter(cert_.get()), "20400101000000Z"), 1);
+    }
+
+    void Encode()
+    {
+        ASSERT_EQ(X509_set_subject_name(cert_.get(), subject_.get()), 1);
+        ASSERT_EQ(X509_set_issuer_name(cert_.get(), issuer_.get()), 1);
+        ASSERT_GT(X509_sign(cert_.get(), s_key.get(), EVP_sha256()), 0);
+        encoded_ = GetParam() == FormatType::kDer ? X509ToDer(cert_.get()) : X509ToPem(cert_.get());
+        ASSERT_FALSE(encoded_.empty());
+    }
+
+    score::crypto::Expected<score::crypto::daemon::cert_management::CertObject::Sptr, DaemonErrorCode> Parse()
+    {
+        return parser_.ParseCertificate(encoded_.data(), encoded_.size(), GetParam());
+    }
+
+    X509Ptr Decode() const
+    {
+        if (GetParam() == FormatType::kDer)
+        {
+            const unsigned char* cursor = encoded_.data();
+            return X509Ptr{d2i_X509(nullptr, &cursor, static_cast<long>(encoded_.size()))};
+        }
+        const BioPtr bio{BIO_new_mem_buf(encoded_.data(), static_cast<int>(encoded_.size()))};
+        if (!bio)
+        {
+            return {};
+        }
+        return X509Ptr{PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr)};
+    }
+
+    static EvpPkeyPtr s_key;
+    X509Ptr cert_;
+    X509NamePtr subject_{nullptr, &X509_NAME_free};
+    X509NamePtr issuer_{nullptr, &X509_NAME_free};
+    std::vector<std::uint8_t> encoded_;
+    OpenSslCertParser parser_{ProviderId{1U}};
+};
+
+EvpPkeyPtr DistinguishedNameParserTest::s_key;
+
+TEST_P(DistinguishedNameParserTest, ExtractsAllTenWellKnownAttributes)
+{
+    const std::array<std::pair<std::string_view, std::string_view>, 10U> attributes{{
+        {dn_oids::kCommonName, "Certificate subject"},
+        {dn_oids::kOrganization, "Test organization"},
+        {dn_oids::kOrganizationalUnit, "Test unit"},
+        {dn_oids::kCountry, "DE"},
+        {dn_oids::kStateOrProvince, "Test state"},
+        {dn_oids::kLocality, "Test locality"},
+        {dn_oids::kSerialNumber, "DN-serial-42"},
+        {dn_oids::kInitials, "AB"},
+        {dn_oids::kGivenName, "Test given name"},
+        {dn_oids::kTitle, "Test title"},
+    }};
+    for (const auto& [oid, value] : attributes)
+    {
+        ASSERT_TRUE(AddNameAttribute(subject_.get(), oid, value));
+    }
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    ASSERT_NE(*result, nullptr);
+    const auto& name = (*result)->GetChainMetadata().subject_dn;
+    ASSERT_EQ(name.rdns.size(), attributes.size());
+    for (std::size_t index = 0U; index < attributes.size(); ++index)
+    {
+        const auto& [oid, value] = attributes[index];
+        ASSERT_EQ(name.rdns[index].size(), 1U);
+        const auto* attribute = name.GetFirstValue(oid);
+        ASSERT_NE(attribute, nullptr);
+        EXPECT_EQ(attribute, &name.rdns[index][0]);
+        EXPECT_EQ(attribute->oid, oid);
+        ASSERT_TRUE(attribute->utf8_value.has_value());
+        EXPECT_EQ(*attribute->utf8_value, value);
+        EXPECT_EQ(attribute->der_value, ExpectedStringDer(V_ASN1_UTF8STRING, value));
+    }
+}
+
+TEST_P(DistinguishedNameParserTest, MissingAttributesAreNotSynthesized)
+{
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "Only common name"));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto& name = (*result)->GetChainMetadata().subject_dn;
+    ASSERT_EQ(name.rdns.size(), 1U);
+    ASSERT_EQ(name.rdns[0].size(), 1U);
+    EXPECT_EQ(name.GetFirstValue(dn_oids::kOrganization), nullptr);
+    EXPECT_TRUE(name.GetValues(dn_oids::kOrganization).empty());
+    EXPECT_EQ(name.GetFirstValue("1.2.3.4.999"), nullptr);
+}
+
+TEST_P(DistinguishedNameParserTest, RepeatedAttributesRetainSeparateRdnsAndLookupOrder)
+{
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kOrganizationalUnit, "First unit"));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "Between units"));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kOrganizationalUnit, "Second unit"));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kOrganizationalUnit, "First unit"));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto& name = (*result)->GetChainMetadata().subject_dn;
+    ASSERT_EQ(name.rdns.size(), 4U);
+    const auto units = name.GetValues(dn_oids::kOrganizationalUnit);
+    ASSERT_EQ(units.size(), 3U);
+    EXPECT_EQ(&units[0].get(), &name.rdns[0][0]);
+    EXPECT_EQ(&units[1].get(), &name.rdns[2][0]);
+    EXPECT_EQ(&units[2].get(), &name.rdns[3][0]);
+    EXPECT_EQ(units[0].get().utf8_value, "First unit");
+    EXPECT_EQ(units[1].get().utf8_value, "Second unit");
+    EXPECT_EQ(units[2].get().utf8_value, "First unit");
+    EXPECT_EQ(name.GetFirstValue(dn_oids::kOrganizationalUnit), &units[0].get());
+}
+
+TEST_P(DistinguishedNameParserTest, MultiValuedRdnRetainsDecodedSetOrderAndBoundaries)
+{
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "Before set"));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kOrganizationalUnit, "Unit value deliberately longer"));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "CN", V_ASN1_UTF8STRING, -1));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kOrganization, "After set"));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto decoded = Decode();
+    ASSERT_TRUE(decoded);
+    const auto& name = (*result)->GetChainMetadata().subject_dn;
+    ASSERT_EQ(name.rdns.size(), 3U);
+    EXPECT_EQ(name.rdns[0].size(), 1U);
+    EXPECT_EQ(name.rdns[1].size(), 2U);
+    EXPECT_EQ(name.rdns[2].size(), 1U);
+    ASSERT_NO_FATAL_FAILURE(ExpectMatchesDecodedName(name, X509_get_subject_name(decoded.get())));
+    const auto common_names = name.GetValues(dn_oids::kCommonName);
+    ASSERT_EQ(common_names.size(), 2U);
+    EXPECT_EQ(common_names[0].get().utf8_value, "Before set");
+    EXPECT_EQ(common_names[1].get().utf8_value, "CN");
+}
+
+TEST_P(DistinguishedNameParserTest, ArbitraryLongNumericOidIsNotTruncated)
+{
+    std::string oid{"1.2.840.113549"};
+    for (int index = 0; index < 120; ++index)
+    {
+        oid += ".123456789";
+    }
+    ASSERT_GT(oid.size(), 1024U);
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), oid, "Unknown attribute"));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto& name = (*result)->GetChainMetadata().subject_dn;
+    ASSERT_EQ(name.rdns.size(), 1U);
+    const auto* attribute = name.GetFirstValue(oid);
+    ASSERT_NE(attribute, nullptr);
+    EXPECT_EQ(attribute->oid, oid);
+    EXPECT_EQ(attribute->utf8_value, "Unknown attribute");
+    EXPECT_EQ(attribute->der_value, ExpectedStringDer(V_ASN1_UTF8STRING, "Unknown attribute"));
+}
+
+TEST_P(DistinguishedNameParserTest, Utf8NonAsciiAndEmbeddedNullRetainExactLengths)
+{
+    const std::string utf8{
+        "Gr\xC3\xBC\xC3\x9F"
+        "e \xE6\x9D\xB1\xE4\xBA\xAC"};
+    const std::string with_null{"left\0right", 10U};
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, utf8));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kOrganizationalUnit, with_null));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto& name = (*result)->GetChainMetadata().subject_dn;
+    const auto* common_name = name.GetFirstValue(dn_oids::kCommonName);
+    const auto* unit = name.GetFirstValue(dn_oids::kOrganizationalUnit);
+    ASSERT_NE(common_name, nullptr);
+    ASSERT_NE(unit, nullptr);
+    EXPECT_EQ(common_name->utf8_value, utf8);
+    EXPECT_EQ(common_name->der_value, ExpectedStringDer(V_ASN1_UTF8STRING, utf8));
+    EXPECT_EQ(unit->utf8_value, with_null);
+    EXPECT_EQ(unit->der_value, ExpectedStringDer(V_ASN1_UTF8STRING, with_null));
+}
+
+TEST_P(DistinguishedNameParserTest, PrintableAndUtf8SameTextHaveDifferentValueDer)
+{
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "Same text", V_ASN1_PRINTABLESTRING));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "Same text", V_ASN1_UTF8STRING));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto values = (*result)->GetChainMetadata().subject_dn.GetValues(dn_oids::kCommonName);
+    ASSERT_EQ(values.size(), 2U);
+    EXPECT_EQ(values[0].get().utf8_value, "Same text");
+    EXPECT_EQ(values[0].get().utf8_value, values[1].get().utf8_value);
+    EXPECT_EQ(values[0].get().der_value, ExpectedStringDer(V_ASN1_PRINTABLESTRING, "Same text"));
+    EXPECT_EQ(values[1].get().der_value, ExpectedStringDer(V_ASN1_UTF8STRING, "Same text"));
+    EXPECT_NE(values[0].get().der_value, values[1].get().der_value);
+}
+
+TEST_P(DistinguishedNameParserTest, ConvertsAdditionalSupportedStringTypesAndRetainsTags)
+{
+    struct StringValue
+    {
+        int tag;
+        std::string encoded;
+        std::string utf8;
+    };
+    const std::array<StringValue, 5U> values{{
+        {V_ASN1_IA5STRING, "mail@example.test", "mail@example.test"},
+        {V_ASN1_T61STRING, std::string{"caf\xE9", 4U}, "caf\xC3\xA9"},
+        {V_ASN1_NUMERICSTRING, "123 456", "123 456"},
+        {V_ASN1_BMPSTRING, std::string{"\x00\x41\x00\xE9", 4U}, "A\xC3\xA9"},
+        {V_ASN1_UNIVERSALSTRING, std::string{"\x00\x00\x00\x41\x00\x00\x03\xA9", 8U}, "A\xCE\xA9"},
+    }};
+    constexpr std::string_view oid{"1.2.3.4.5"};
+    for (const auto& value : values)
+    {
+        ASSERT_TRUE(AddNameAttribute(subject_.get(), oid, value.encoded, value.tag));
+    }
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto attributes = (*result)->GetChainMetadata().subject_dn.GetValues(oid);
+    ASSERT_EQ(attributes.size(), values.size());
+    for (std::size_t index = 0U; index < values.size(); ++index)
+    {
+        EXPECT_EQ(attributes[index].get().utf8_value, values[index].utf8);
+        EXPECT_EQ(attributes[index].get().der_value,
+                  ExpectedStringDer(static_cast<std::uint8_t>(values[index].tag), values[index].encoded));
+    }
+}
+
+TEST_P(DistinguishedNameParserTest, LongValueRetainsDerLongFormLength)
+{
+    const std::string text(180U, 'x');
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, text));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto* attribute = (*result)->GetChainMetadata().subject_dn.GetFirstValue(dn_oids::kCommonName);
+    ASSERT_NE(attribute, nullptr);
+    EXPECT_EQ(attribute->utf8_value, text);
+    EXPECT_EQ(attribute->der_value, ExpectedStringDer(V_ASN1_UTF8STRING, text));
+    ASSERT_EQ(attribute->der_value.size(), 183U);
+    EXPECT_EQ(attribute->der_value[1], 0x81U);
+    EXPECT_EQ(attribute->der_value[2], 180U);
+}
+
+TEST_P(DistinguishedNameParserTest, NonTextBitStringRetainsDerWithoutUtf8WhenAccepted)
+{
+    constexpr std::string_view oid{"1.2.3.4.6"};
+    const std::string bits(1U, static_cast<char>(0xFFU));
+    if (!AddNameAttribute(subject_.get(), oid, bits, V_ASN1_BIT_STRING))
+    {
+        ERR_clear_error();
+        GTEST_SKIP() << "This OpenSSL configuration does not accept BIT STRING name entries";
+    }
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto decoded = Decode();
+    if (!decoded)
+    {
+        ERR_clear_error();
+        GTEST_SKIP() << "This OpenSSL configuration does not decode BIT STRING name entries";
+    }
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto* attribute = (*result)->GetChainMetadata().subject_dn.GetFirstValue(oid);
+    ASSERT_NE(attribute, nullptr);
+    EXPECT_FALSE(attribute->utf8_value.has_value());
+    EXPECT_EQ(attribute->der_value, (std::vector<std::uint8_t>{0x03U, 0x02U, 0x00U, 0xFFU}));
+    // A failed optional conversion must also leave the PEM bundle EOF check usable.
+    const auto bundle = parser_.ParseCertificates(encoded_.data(), encoded_.size(), GetParam());
+    ASSERT_TRUE(bundle.has_value());
+    ASSERT_EQ(bundle->size(), 1U);
+    EXPECT_EQ((*bundle)[0]->GetChainMetadata().subject_dn, (*result)->GetChainMetadata().subject_dn);
+}
+
+TEST_P(DistinguishedNameParserTest, SubjectAndIssuerAreIndependentAndDnSerialIsNotCertificateSerial)
+{
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "Certificate subject"));
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kSerialNumber, "DN-serial-42", V_ASN1_PRINTABLESTRING));
+    ASSERT_TRUE(AddNameAttribute(issuer_.get(), dn_oids::kOrganization, "Issuer organization"));
+    ASSERT_EQ(ASN1_INTEGER_set(X509_get_serialNumber(cert_.get()), 0x1234L), 1);
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto result = Parse();
+    ASSERT_TRUE(result.has_value());
+    const auto& metadata = (*result)->GetChainMetadata();
+    EXPECT_NE(metadata.subject_dn, metadata.issuer_dn);
+    const auto* subject = metadata.subject_dn.GetFirstValue(dn_oids::kCommonName);
+    const auto* issuer = metadata.issuer_dn.GetFirstValue(dn_oids::kCommonName);
+    const auto* dn_serial = metadata.subject_dn.GetFirstValue(dn_oids::kSerialNumber);
+    ASSERT_NE(subject, nullptr);
+    ASSERT_NE(issuer, nullptr);
+    ASSERT_NE(dn_serial, nullptr);
+    EXPECT_EQ(subject->utf8_value, "Certificate subject");
+    EXPECT_EQ(issuer->utf8_value, "Certificate issuer");
+    EXPECT_EQ(dn_serial->utf8_value, "DN-serial-42");
+    EXPECT_EQ(metadata.serial_number_hex, "1234");
+    EXPECT_EQ(metadata.issuer_dn.GetFirstValue(dn_oids::kSerialNumber), nullptr);
+    EXPECT_EQ(metadata.subject_canonical, "CN=Certificate subject,serialNumber=DN-serial-42");
+    EXPECT_EQ(metadata.issuer_canonical, "CN=Certificate issuer,O=Issuer organization");
+    const auto decoded = Decode();
+    ASSERT_TRUE(decoded);
+    ASSERT_NO_FATAL_FAILURE(ExpectMatchesDecodedName(metadata.subject_dn, X509_get_subject_name(decoded.get())));
+    ASSERT_NO_FATAL_FAILURE(ExpectMatchesDecodedName(metadata.issuer_dn, X509_get_issuer_name(decoded.get())));
+}
+
+TEST_P(DistinguishedNameParserTest, BundleObjectsRetainTheirOwnStructuredNames)
+{
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "First subject"));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto first = Parse();
+    ASSERT_TRUE(first.has_value());
+    const auto first_bytes = encoded_;
+
+    subject_.reset(X509_NAME_new());
+    ASSERT_TRUE(subject_);
+    ASSERT_TRUE(AddNameAttribute(subject_.get(), dn_oids::kCommonName, "Second subject"));
+    ASSERT_NO_FATAL_FAILURE(Encode());
+    const auto second = Parse();
+    ASSERT_TRUE(second.has_value());
+    auto bytes = first_bytes;
+    bytes.insert(bytes.end(), encoded_.begin(), encoded_.end());
+    const auto bundle = parser_.ParseCertificates(bytes.data(), bytes.size(), GetParam());
+    ASSERT_TRUE(bundle.has_value());
+    ASSERT_EQ(bundle->size(), 2U);
+    EXPECT_EQ((*bundle)[0]->GetChainMetadata().subject_dn, (*first)->GetChainMetadata().subject_dn);
+    EXPECT_EQ((*bundle)[1]->GetChainMetadata().subject_dn, (*second)->GetChainMetadata().subject_dn);
+    EXPECT_NE((*bundle)[0]->GetChainMetadata().subject_dn, (*bundle)[1]->GetChainMetadata().subject_dn);
+    EXPECT_EQ((*bundle)[0]->GetChainMetadata().issuer_dn, (*bundle)[1]->GetChainMetadata().issuer_dn);
+}
+
+INSTANTIATE_TEST_SUITE_P(DerAndPem,
+                         DistinguishedNameParserTest,
+                         ::testing::Values(FormatType::kDer, FormatType::kPem),
+                         [](const ::testing::TestParamInfo<FormatType>& info) {
+                             return info.param == FormatType::kDer ? "Der" : "Pem";
+                         });
+
+TEST(OpenSslDistinguishedNameTest, RejectsNullBorrowedName)
+{
+    const auto result = ExtractDistinguishedName(nullptr);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), DaemonErrorCode::kCertificateParsingFailed);
+}
+
+TEST(OpenSslDistinguishedNameTest, EmptyNameHasNoRdns)
+{
+    const X509NamePtr name{X509_NAME_new(), &X509_NAME_free};
+    ASSERT_TRUE(name);
+    const auto result = ExtractDistinguishedName(name.get());
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result->rdns.empty());
+}
+
+TEST(OpenSslDistinguishedNameTest, InvalidUtf8ConversionKeepsValueDer)
+{
+    const X509NamePtr name{X509_NAME_new(), &X509_NAME_free};
+    ASSERT_TRUE(name);
+    const std::string invalid_utf8{"\xC3\x28", 2U};
+    ASSERT_TRUE(AddNameAttribute(name.get(), dn_oids::kCommonName, invalid_utf8));
+    // Test the borrowed-name helper directly; certificate canonicalization may reject invalid text before parsing.
+    const auto result = ExtractDistinguishedName(name.get());
+    ASSERT_TRUE(result.has_value());
+    const auto* attribute = result->GetFirstValue(dn_oids::kCommonName);
+    ASSERT_NE(attribute, nullptr);
+    EXPECT_FALSE(attribute->utf8_value.has_value());
+    EXPECT_EQ(attribute->der_value, ExpectedStringDer(V_ASN1_UTF8STRING, invalid_utf8));
+    EXPECT_EQ(ERR_peek_last_error(), 0UL);
 }
 
 // Serialise an X509_CRL to raw DER bytes.

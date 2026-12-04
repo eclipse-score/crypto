@@ -15,7 +15,7 @@
 //
 // Tests verify the IPC wire format produced by each response-builder function:
 //   - Parameter count and order
-//   - Parameter variant type (OwnedString, OwnedBuffer, uint64, uint8)
+//   - Parameter variant type (OwnedString, OwnedBuffer, uint64, uint8, DistinguishedName)
 //   - Parameter values for known synthetic inputs
 //
 // These tests do NOT require OpenSSL.  CertObject is constructed synthetically
@@ -51,7 +51,9 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace
@@ -87,11 +89,32 @@ struct CertObjectResponseCase
     std::optional<score::crypto::CrlMetadata> crl_metadata;
 };
 
+score::crypto::DistinguishedName MakeSyntheticSubjectDn()
+{
+    return score::crypto::DistinguishedName{{
+        {{"2.5.4.3", std::string{"Test CA"}, {0x0CU, 0x07U, 'T', 'e', 's', 't', ' ', 'C', 'A'}},
+         {"2.5.4.11", std::string{"Z"}, {0x0CU, 0x01U, 'Z'}}},
+        {{"2.5.4.11", std::string{"A"}, {0x0CU, 0x01U, 'A'}},
+         {"2.5.4.5", std::string{"DN-7"}, {0x0CU, 0x04U, 'D', 'N', '-', '7'}}},
+        {{"1.3.6.1.4.1.55555.7", std::nullopt, {0x04U, 0x02U, 0x00U, 0xFFU}}},
+    }};
+}
+
+score::crypto::DistinguishedName MakeSyntheticIssuerDn()
+{
+    return score::crypto::DistinguishedName{{
+        {{"2.5.4.3", std::string{"Root CA"}, {0x0CU, 0x07U, 'R', 'o', 'o', 't', ' ', 'C', 'A'}}},
+        {{"2.5.4.43", std::string{}, {0x0CU, 0x00U}}, {"1.3.6.1.4.1.55555.8", std::nullopt, {0x04U, 0x00U}}},
+    }};
+}
+
 cert::CertObject MakeSyntheticCert(const CertObjectResponseCase& test_case)
 {
     cert::CertChainMetadata meta;
     meta.subject_canonical = "CN=Test CA,O=SCORE,C=DE";
     meta.issuer_canonical = "CN=Root CA,O=SCORE,C=DE";
+    meta.subject_dn = MakeSyntheticSubjectDn();
+    meta.issuer_dn = MakeSyntheticIssuerDn();
     meta.serial_number_hex = "01ABCDEF";
     // Epoch values chosen to fit in int64 and uint64 without sign issues.
     meta.not_before_epoch_s = 1700000000LL;
@@ -128,6 +151,8 @@ common::ResponseParameters ExpectedCertObjectResponse(const CertObjectResponseCa
         static_cast<std::uint64_t>(crl.crl_number),
         std::uint64_t{3U},
         common::OwnedString{"ECDSA-P256"},
+        MakeSyntheticSubjectDn(),
+        MakeSyntheticIssuerDn(),
     };
 }
 
@@ -242,6 +267,7 @@ TEST_P(BuildCertObjectResponseTest, MatchesEveryExpectedParameter)
     const auto cert = MakeSyntheticCert(test_case);
     const auto result = query::BuildCertObjectResponse(cert, test_case.crl_metadata);
     ASSERT_TRUE(result.has_value());
+    ASSERT_EQ(result->size(), 19U);
     ExpectResponseParametersEqual(result.value(), ExpectedCertObjectResponse(test_case));
 }
 
@@ -285,7 +311,7 @@ TEST(BuildCertObjectResponse, PreEpochTimesEncodeAsTwosComplementBits)
     const auto result = query::BuildCertObjectResponse(cert, crl);
     ASSERT_TRUE(result.has_value());
     const auto& params = result.value();
-    ASSERT_EQ(params.size(), 17U);
+    ASSERT_EQ(params.size(), 19U);
 
     const auto* not_before = ParamAt<std::uint64_t>(params, 2U);
     const auto* not_after = ParamAt<std::uint64_t>(params, 3U);
@@ -296,6 +322,45 @@ TEST(BuildCertObjectResponse, PreEpochTimesEncodeAsTwosComplementBits)
     EXPECT_EQ(static_cast<std::int64_t>(*not_before), -631152000LL);
     EXPECT_EQ(static_cast<std::int64_t>(*not_after), -1LL);
     EXPECT_EQ(static_cast<std::int64_t>(*this_update), -86400LL);
+    const auto* subject_dn = ParamAt<score::crypto::DistinguishedName>(params, 17U);
+    const auto* issuer_dn = ParamAt<score::crypto::DistinguishedName>(params, 18U);
+    ASSERT_NE(subject_dn, nullptr);
+    ASSERT_NE(issuer_dn, nullptr);
+    EXPECT_TRUE(subject_dn->rdns.empty());
+    EXPECT_TRUE(issuer_dn->rdns.empty());
+}
+
+TEST(BuildCertObjectResponse, OwnsStructuredSnapshotAfterSourceCertificateIsDestroyed)
+{
+    const CertObjectResponseCase test_case{"Snapshot", false, {0x11U}, {0x22U}, std::nullopt};
+    common::ResponseParameters snapshot;
+    {
+        const auto source = MakeSyntheticCert(test_case);
+        const auto result = query::BuildCertObjectResponse(source);
+        ASSERT_TRUE(result.has_value());
+        snapshot = result.value();
+    }
+    ExpectResponseParametersEqual(snapshot, ExpectedCertObjectResponse(test_case));
+    const auto* subject_dn = ParamAt<score::crypto::DistinguishedName>(snapshot, 17U);
+    const auto* issuer_dn = ParamAt<score::crypto::DistinguishedName>(snapshot, 18U);
+    ASSERT_NE(subject_dn, nullptr);
+    ASSERT_NE(issuer_dn, nullptr);
+    const auto units = subject_dn->GetValues(score::crypto::distinguished_name_oids::kOrganizationalUnit);
+    ASSERT_EQ(units.size(), 2U);
+    EXPECT_EQ(&units[0U].get(), &subject_dn->rdns[0U][1U]);
+    EXPECT_EQ(&units[1U].get(), &subject_dn->rdns[1U][0U]);
+    const auto* serial = subject_dn->GetFirstValue(score::crypto::distinguished_name_oids::kSerialNumber);
+    ASSERT_NE(serial, nullptr);
+    EXPECT_EQ(serial->utf8_value, std::optional<std::string>{"DN-7"});
+    EXPECT_EQ(*ParamAt<common::OwnedString>(snapshot, 7U), "01ABCDEF");
+    const auto* empty_text = issuer_dn->GetFirstValue(score::crypto::distinguished_name_oids::kInitials);
+    ASSERT_NE(empty_text, nullptr);
+    ASSERT_TRUE(empty_text->utf8_value.has_value());
+    EXPECT_TRUE(empty_text->utf8_value->empty());
+    const auto* opaque = issuer_dn->GetFirstValue("1.3.6.1.4.1.55555.8");
+    ASSERT_NE(opaque, nullptr);
+    EXPECT_FALSE(opaque->utf8_value.has_value());
+    EXPECT_EQ(opaque->der_value, (std::vector<std::uint8_t>{0x04U, 0x00U}));
 }
 
 TEST(BuildCertObjectResponse, OversizedDnsReturnResponseTooLarge)
@@ -304,14 +369,69 @@ TEST(BuildCertObjectResponse, OversizedDnsReturnResponseTooLarge)
     // Each DN alone fits comfortably under the budget; the combined total of
     // two such DNs does not, so this exercises the budget check rather than
     // any single-field limit.
-    meta.subject_canonical = std::string(900U, 'A');
-    meta.issuer_canonical = std::string(900U, 'B');
+    const auto name_size = (common::kMaxResponsePayloadBytes / 2U) + 1U;
+    meta.subject_canonical = std::string(name_size, 'A');
+    meta.issuer_canonical = std::string(name_size, 'B');
     meta.fingerprint.fill(0x00U);
 
     cert::CertObject oversized{std::move(meta), {0x30}, score::crypto::FormatType::kDer};
     const auto result = query::BuildCertObjectResponse(oversized);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), score::crypto::daemon::common::DaemonErrorCode::kResponseTooLarge);
+}
+
+TEST(BuildCertObjectResponse, StructuredNameOidTextAndDerEachCountTowardsResponseBudget)
+{
+    // Keep legacy strings short: only structured data can exceed the budget.
+    for (std::size_t field = 0U; field < 3U; ++field)
+    {
+        SCOPED_TRACE(field);
+        for (std::size_t placement = 0U; placement < 3U; ++placement)
+        {
+            SCOPED_TRACE(placement);
+            const auto payload_size =
+                placement == 2U ? (common::kMaxResponsePayloadBytes / 2U) + 1U : common::kMaxResponsePayloadBytes + 1U;
+            score::crypto::DistinguishedNameAttribute attribute{"1.2.3", std::nullopt, {}};
+            if (field == 0U)
+            {
+                attribute.oid = "1.2." + std::string(payload_size, '1');
+            }
+            else if (field == 1U)
+            {
+                attribute.utf8_value = std::string(payload_size, 'A');
+            }
+            else
+            {
+                attribute.der_value = {0x04U,
+                                       0x82U,
+                                       static_cast<std::uint8_t>(payload_size >> 8U),
+                                       static_cast<std::uint8_t>(payload_size & 0xFFU)};
+                attribute.der_value.insert(attribute.der_value.end(), payload_size, 0x5AU);
+            }
+            const score::crypto::DistinguishedName oversized_name{{{attribute}}};
+            cert::CertChainMetadata meta;
+            meta.subject_canonical = "CN=A";
+            meta.issuer_canonical = "CN=B";
+            if (placement != 1U)
+            {
+                meta.subject_dn = oversized_name;
+            }
+            if (placement != 0U)
+            {
+                meta.issuer_dn = oversized_name;
+            }
+
+            // Verify the estimator itself, as well as the builder's rejection.
+            const common::ResponseParameters structured_params{meta.subject_dn, meta.issuer_dn};
+            const auto minimum_payload = payload_size * (placement == 2U ? 2U : 1U);
+            EXPECT_GE(common::EstimateResponseSize(structured_params), minimum_payload);
+            EXPECT_GT(common::EstimateResponseSize(structured_params), common::kMaxResponsePayloadBytes);
+            const cert::CertObject oversized{std::move(meta), {0x30U}, score::crypto::FormatType::kDer};
+            const auto result = query::BuildCertObjectResponse(oversized);
+            ASSERT_FALSE(result.has_value());
+            EXPECT_EQ(result.error(), common::DaemonErrorCode::kResponseTooLarge);
+        }
+    }
 }
 
 // ===========================================================================

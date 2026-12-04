@@ -37,6 +37,7 @@ union OperationParameter {
   DataBufferInBand,
   String,
   DataShm,
+  DistinguishedName,
 }
 
 table SingleOperationRequest {
@@ -68,6 +69,26 @@ table ValueUint32 { val: uint32; }
 table ValueUint64 { val: uint64; }
 table String { val: string; }
 table DataBufferInBand { val: [uint8]; }
+
+// Response-only provider-neutral value. The codec validates required fields;
+// optional utf8_value distinguishes absent text from a present empty string.
+table DistinguishedNameAttribute {
+  // Required and nonempty. Transport preserves every byte without OID parsing.
+  oid: string;
+  utf8_value: string;
+  // Required and nonempty; includes the original value's ASN.1 tag and length.
+  der_value: [uint8];
+}
+
+table RelativeDistinguishedName {
+  // Required and nonempty; attribute order is preserved.
+  attributes: [DistinguishedNameAttribute];
+}
+
+table DistinguishedName {
+  // Required, but an empty whole name is valid. RDN order is preserved.
+  rdns: [RelativeDistinguishedName];
+}
 
 // ExecutionPolicy is an extension point to provide information to the daemon, how the operation should be executed
 // A primary use case for ExecutionPolicy could be to specify the priority of the operation.
