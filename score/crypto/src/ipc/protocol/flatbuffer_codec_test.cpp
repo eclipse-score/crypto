@@ -596,7 +596,7 @@ TEST(FlatBufferCodecTest, Uint64ParameterCountIsBoundedByTheFrame)
     auto& parameters = response.operations.front().parameters;
 
     // Each parameter takes more than eight bytes on the wire, so the loop ends before this bound.
-    constexpr std::size_t kParameterBound = protocol_config::kMaxSerializedBytes / sizeof(std::uint64_t);
+    constexpr std::size_t kParameterBound = protocol_config::kMaxSerializedResponseBytes / sizeof(std::uint64_t);
     std::size_t fitting_count = 0U;
     std::optional<score::crypto::CryptoErrorCode> refusal{};
     for (std::size_t count = 1U; count <= kParameterBound; ++count)

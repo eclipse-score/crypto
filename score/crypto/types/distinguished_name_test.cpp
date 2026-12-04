@@ -35,7 +35,9 @@ static_assert(std::is_same_v<decltype(std::declval<const DistinguishedName&>().G
                              const DistinguishedNameAttribute*>);
 static_assert(std::is_same_v<decltype(std::declval<const DistinguishedName&>().GetValues("")),
                              std::vector<std::reference_wrapper<const DistinguishedNameAttribute>>>);
-static_assert(noexcept(std::declval<const DistinguishedName&>().GetFirstValue("")));
+// Check the method's exception specification independently of string_view construction.
+static_assert(
+    noexcept(std::declval<const DistinguishedName&>().GetFirstValue(std::declval<std::string_view>())));
 
 struct KnownOidCase
 {
