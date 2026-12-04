@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "score/crypto/common/error_domain.hpp"
+#include "score/crypto/types/distinguished_name.hpp"
 #include "score/span.hpp"
 
 namespace score::crypto::daemon::common
@@ -198,7 +199,8 @@ using ResponseParameter = std::variant<NoParam,
                                        std::uint64_t,
                                        score::cpp::span<const uint8_t>,  // buffer with data to be returned
                                        OwnedString,
-                                       OwnedBuffer>;
+                                       OwnedBuffer,
+                                       score::crypto::DistinguishedName>;
 
 // ============================================================================
 // Unified Operation Request/Response
@@ -211,17 +213,18 @@ using ResponseParameters = std::vector<ResponseParameter>;
 // ============================================================================
 // TODO: Move it to score/crypto/src/ipc
 /// Conservative byte budget for a single IPC response payload, leaving margin
-/// under the transport's ~2KB frame limit for per-parameter variant/framing
-/// overhead. Components building variable-length ResponseParameters (e.g. from
-/// parsed-certificate DN strings or config-driven list lengths) must check
-/// against this budget and fail explicitly rather than emit an oversized
-/// payload.
-constexpr std::size_t kMaxResponsePayloadBytes = 1536U;
+/// under the transport's 8 KiB response frame limit for per-parameter
+/// variant/framing overhead. Components building variable-length
+/// ResponseParameters (e.g. from parsed-certificate DN strings or config-driven
+/// list lengths) must check against this budget and fail explicitly rather
+/// than emit an oversized payload.
+constexpr std::size_t kMaxResponsePayloadBytes = 6144U;
 
 /// @brief Estimate the encoded byte size of a ResponseParameters payload.
 ///
 /// Sums each parameter's held-alternative size: `.size()` for owning
-/// string/buffer/span types, `sizeof(T)` for scalar types. This is an
+/// string/buffer/span types, `sizeof(T)` for scalar types, and every OID,
+/// optional UTF-8 string and DER value for distinguished names. This is an
 /// estimate of payload content size, not the exact wire size — it does not
 /// account for variant discriminant tags or transport framing — intended as a
 /// conservative proxy to compare against kMaxResponsePayloadBytes, which
@@ -233,7 +236,7 @@ inline std::size_t EstimateResponseSize(const ResponseParameters& params)
     std::size_t total = 0U;
     for (const auto& param : params)
     {
-        total += std::visit(
+        const auto parameter_size = std::visit(
             [](const auto& value) -> std::size_t {
                 using T = std::decay_t<decltype(value)>;
                 if constexpr (std::is_same_v<T, OwnedString> || std::is_same_v<T, OwnedBuffer>)
@@ -244,12 +247,35 @@ inline std::size_t EstimateResponseSize(const ResponseParameters& params)
                 {
                     return static_cast<std::size_t>(value.size());
                 }
+                else if constexpr (std::is_same_v<T, score::crypto::DistinguishedName>)
+                {
+                    std::size_t size = 0U;
+                    const auto add = [&size](const std::size_t bytes) {
+                        const auto maximum = std::numeric_limits<std::size_t>::max();
+                        size = bytes > maximum - size ? maximum : size + bytes;
+                    };
+                    for (const auto& rdn : value.rdns)
+                    {
+                        for (const auto& attribute : rdn)
+                        {
+                            add(attribute.oid.size());
+                            add(attribute.der_value.size());
+                            if (attribute.utf8_value.has_value())
+                            {
+                                add(attribute.utf8_value->size());
+                            }
+                        }
+                    }
+                    return size;
+                }
                 else
                 {
                     return sizeof(T);
                 }
             },
             param);
+        const auto maximum = std::numeric_limits<std::size_t>::max();
+        total = parameter_size > maximum - total ? maximum : total + parameter_size;
     }
     return total;
 }

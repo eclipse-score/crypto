@@ -17,6 +17,7 @@
 #include "score/crypto/objects/i_crypto_object.hpp"
 #include "score/crypto/types/certificate.hpp"
 #include "score/crypto/types/common.hpp"
+#include "score/crypto/types/distinguished_name.hpp"
 #include "score/result/result.h"
 #include "score/span.hpp"
 
@@ -71,6 +72,15 @@ class ICertificateObject : public ICryptoObject
     /// @brief Returns the certificate issuer distinguished name.
     virtual std::string_view GetIssuer() const noexcept = 0;
 
+    /// @brief Returns the structured subject, preserving encoded RDN/attribute order and all values.
+    /// @return Object-owned snapshot; references remain valid until this certificate view is destroyed.
+    /// @note The subject's serialNumber OID identifies a DN attribute, not GetSerialNumber().
+    virtual const DistinguishedName& GetSubjectDn() const noexcept = 0;
+
+    /// @brief Returns the structured issuer. Access and lookup require no provider calls or additional IPC.
+    /// @return Object-owned snapshot; references remain valid until this certificate view is destroyed.
+    virtual const DistinguishedName& GetIssuerDn() const noexcept = 0;
+
     /// @brief Returns the notBefore validity timestamp (seconds since Unix epoch).
     virtual int64_t GetNotBefore() const noexcept = 0;
 
@@ -83,6 +93,7 @@ class ICertificateObject : public ICryptoObject
     virtual AlgorithmId GetPublicKeyAlgorithm() const noexcept = 0;
 
     /// @brief Returns the certificate serial number as an uppercase hex string (e.g., "01ABCDEF").
+    /// @note This is distinct from the serialNumber attribute (OID 2.5.4.5) in either distinguished name.
     virtual std::string GetSerialNumber() const = 0;
 
     /// @brief Returns the SHA-256 fingerprint of the certificate as a 32-byte array.

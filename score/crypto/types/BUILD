@@ -24,7 +24,22 @@ cc_library(
     name = "certificate_types",
     hdrs = ["certificate.hpp"],
     visibility = ["//visibility:public"],
-    deps = [":common_types"],
+    deps = [":common_types", ":distinguished_name"],
+)
+
+cc_library(
+    name = "distinguished_name",
+    hdrs = ["distinguished_name.hpp"],
+    visibility = ["//visibility:public"],
+)
+
+cc_test(
+    name = "distinguished_name_test",
+    srcs = ["distinguished_name_test.cpp"],
+    deps = [
+        ":distinguished_name",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_library(
@@ -36,7 +51,7 @@ cc_library(
 
 cc_library(
     name = "types",
-    hdrs = ["common.hpp", "certificate.hpp", "key.hpp"],
+    hdrs = ["common.hpp", "certificate.hpp", "distinguished_name.hpp", "key.hpp"],
     visibility = ["//visibility:public"],
-    deps = [":certificate_types", ":key_types"],
+    deps = [":certificate_types", ":distinguished_name", ":key_types"],
 )

@@ -54,6 +54,8 @@ score::Result<proto::ControlRequest> MakeConnectionRequest(proto::OperationReque
 CertificateObjectImpl::CertificateObjectImpl(CryptoResourceId id,
                                              std::string subject,
                                              std::string issuer,
+                                             DistinguishedName subject_dn,
+                                             DistinguishedName issuer_dn,
                                              std::string serial_number,
                                              std::array<uint8_t, kSha256FingerprintSize> fingerprint,
                                              int64_t not_before,
@@ -67,6 +69,8 @@ CertificateObjectImpl::CertificateObjectImpl(CryptoResourceId id,
     : m_id(id),
       m_subject(std::move(subject)),
       m_issuer(std::move(issuer)),
+      m_subject_dn(std::move(subject_dn)),
+      m_issuer_dn(std::move(issuer_dn)),
       m_serial_number(std::move(serial_number)),
       m_fingerprint(fingerprint),
       m_not_before(not_before),
@@ -98,6 +102,16 @@ std::string_view CertificateObjectImpl::GetSubject() const noexcept
 std::string_view CertificateObjectImpl::GetIssuer() const noexcept
 {
     return m_issuer;
+}
+
+const DistinguishedName& CertificateObjectImpl::GetSubjectDn() const noexcept
+{
+    return m_subject_dn;
+}
+
+const DistinguishedName& CertificateObjectImpl::GetIssuerDn() const noexcept
+{
+    return m_issuer_dn;
 }
 
 int64_t CertificateObjectImpl::GetNotBefore() const noexcept

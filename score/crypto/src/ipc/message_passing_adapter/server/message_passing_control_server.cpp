@@ -71,9 +71,9 @@ score::message_passing::ServiceProtocolConfig MessagePassingControlServer::Build
 {
     return score::message_passing::ServiceProtocolConfig{
         endpoint,
-        ipc::kMaxPayloadBytes,
+        ipc::kMaxRequestPayloadBytes,
         0U,
-        ipc::kMaxPayloadBytes,
+        ipc::kMaxResponsePayloadBytes,
     };
 }
 
