@@ -38,7 +38,7 @@ using namespace score::crypto::daemon::provider::score_provider::pqc_provider;
 TEST(PqcProviderApplicationIntegrationTest, CreatesOnlySupportedSignatureHandlers)
 {
     PqcProvider provider;
-    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "iavPqcProvider"}));
+    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "pqcProvider"}));
     const auto factory = provider.GetCryptoHandlerFactory();
     ASSERT_NE(factory, nullptr);
 
@@ -82,7 +82,7 @@ TEST(PqcProviderApplicationIntegrationTest, RejectsUnmappedAndIncompleteSignatur
     const std::array<::score::crypto::AlgorithmDescriptor, 2U> algorithms{{unmapped, missing_size}};
 
     PqcProvider provider;
-    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "iavPqcProvider"}));
+    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "pqcProvider"}));
     const auto factory = provider.GetCryptoHandlerFactory();
     ASSERT_NE(factory, nullptr);
 
@@ -122,7 +122,7 @@ TEST(PqcProviderApplicationIntegrationTest, CreatesSignHandlerFromProviderToAlgo
 {
     // Initialize the provider with the test provider ID and provider name.
     PqcProvider provider;
-    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "iavPqcProvider"}));
+    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "pqcProvider"}));
 
     // Create the provider-neutral factory and request an ML-DSA SIGN handler.
     auto factory = provider.GetCryptoHandlerFactory();
@@ -164,7 +164,7 @@ TEST(PqcProviderApplicationIntegrationTest, CreatesVerifyHandlerAndReachesAlgori
 {
     // Initialize the provider before obtaining its handler factory.
     PqcProvider provider;
-    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "iavPqcProvider"}));
+    ASSERT_TRUE(provider.Initialize(ProviderInitContext{common::ProviderId{7U}, "pqcProvider"}));
 
     // Create a VERIFY handler for the ML-DSA-44 algorithm.
     auto created = provider.GetCryptoHandlerFactory()->CreateHandler("VERIFY", *::score::crypto::GetAlgorithmDescriptor("ML-DSA-44"));

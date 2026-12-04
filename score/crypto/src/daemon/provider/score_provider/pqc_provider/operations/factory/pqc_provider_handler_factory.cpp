@@ -60,7 +60,7 @@ PqcProviderHandlerFactory::PqcProviderHandlerFactory(std::shared_ptr<key_managem
 {
     if (!PqcProviderSignHandler::IsAlgorithmSupported(algorithm))
     {
-        return MakeUnsupportedAlgorithmError("Algorithm is not a supported iavPqcProvider signature algorithm: " +
+        return MakeUnsupportedAlgorithmError("Algorithm is not a supported pqcProvider signature algorithm: " +
                                              std::string{algorithm.name});
     }
 
@@ -72,7 +72,7 @@ PqcProviderHandlerFactory::PqcProviderHandlerFactory(std::shared_ptr<key_managem
 {
     if (!PqcProviderVerifyHandler::IsAlgorithmSupported(algorithm))
     {
-        return MakeUnsupportedAlgorithmError("Algorithm is not a supported iavPqcProvider verification algorithm: " +
+        return MakeUnsupportedAlgorithmError("Algorithm is not a supported pqcProvider verification algorithm: " +
                                              std::string{algorithm.name});
     }
 

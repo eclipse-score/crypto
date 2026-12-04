@@ -455,7 +455,7 @@ TEST_P(PqcProviderSlotOperationsTest, RejectsValidSlotRequestWithoutSlotHandler)
     // 4. Create the key-management handler through the real PqcProvider provider
     // factory, which currently injects nullptr as its slot handler.
     PqcProvider pqc_provider;
-    ASSERT_TRUE(pqc_provider.Initialize({kProviderId, "iavPqcProvider"}));
+    ASSERT_TRUE(pqc_provider.Initialize({kProviderId, "pqcProvider"}));
     pqc_provider.SetKeyManagementService(service);
     auto factory = pqc_provider.GetCryptoHandlerFactory();
     ASSERT_NE(factory, nullptr);
