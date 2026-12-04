@@ -19,6 +19,7 @@
 #include <openssl/objects.h>
 
 #include <cstddef>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <string>
@@ -101,9 +102,11 @@ score::crypto::Expected<score::crypto::DistinguishedNameAttribute, Error> Extrac
     const std::unique_ptr<unsigned char, OpenSslBufferDeleter> utf8{raw_utf8};
     if (utf8_length >= 0 && (utf8_length == 0 || utf8 != nullptr))
     {
-        attribute.utf8_value = utf8_length == 0 ? std::string{}
-                                                : std::string{reinterpret_cast<const char*>(utf8.get()),
-                                                              static_cast<std::size_t>(utf8_length)};
+        attribute.utf8_value.emplace(static_cast<std::size_t>(utf8_length), '\0');
+        if (utf8_length > 0)
+        {
+            std::memcpy(attribute.utf8_value->data(), utf8.get(), attribute.utf8_value->size());
+        }
     }
     else
     {
