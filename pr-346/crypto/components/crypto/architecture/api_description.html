@@ -655,14 +655,21 @@ generator a random context created without an algorithm uses.</p></li>
 with at least one operation, in catalog order. Each ECDSA curve/hash
 pairing is a row of its own and is listed separately.</p></li>
 </ul>
-<p>The daemon resolves the name to its catalog row and asks each provider’s
-handler factory <code class="docutils literal notranslate"><span class="pre">IsAlgorithmSupported()</span></code> and key factory
-<code class="docutils literal notranslate"><span class="pre">IsOperationSupported(KEY_GENERATE,</span> <span class="pre">...)</span></code> with that descriptor. These
+<p>The daemon resolves the name to its catalog row and first checks each
+provider’s service-level <code class="docutils literal notranslate"><span class="pre">ProviderCapability</span></code> bits. <code class="docutils literal notranslate"><span class="pre">kCrypto</span></code> permits
+consulting its handler factory for crypto operations, and <code class="docutils literal notranslate"><span class="pre">kKeyManagement</span></code>
+permits consulting its key factory for <code class="docutils literal notranslate"><span class="pre">GENERATE_KEY</span></code>. A missing bit
+excludes the corresponding operations without accessing that factory;
+<code class="docutils literal notranslate"><span class="pre">kCertManagement</span></code> alone does not permit either group.</p>
+<p>The eligible handler factories are asked <code class="docutils literal notranslate"><span class="pre">IsAlgorithmSupported()</span></code> and
+key factories <code class="docutils literal notranslate"><span class="pre">IsOperationSupported(KEY_GENERATE,</span> <span class="pre">...)</span></code> with that
+descriptor. The service bits do not replace these algorithm-level tests. These
 are the same checks that context creation and key generation apply, so a
 reported operation is one that <code class="docutils literal notranslate"><span class="pre">Create[Op]Context()</span></code> or <code class="docutils literal notranslate"><span class="pre">GenerateKey()</span></code>
 would accept for that algorithm on at least one provider. It does not check
 key slots, permissions or memory. The answer is the union over providers;
-to target one provider, set <code class="docutils literal notranslate"><span class="pre">ProviderType</span></code> on the context config.</p>
+it does not guarantee support by the default-selected provider or by every
+provider of a requested <code class="docutils literal notranslate"><span class="pre">ProviderType</span></code>.</p>
 <p>The provider package serves the three queries as mediator queries
 (<code class="docutils literal notranslate"><span class="pre">ProviderInfoQuery</span></code>, <code class="docutils literal notranslate"><span class="pre">AlgorithmCapabilitiesQuery</span></code> and
 <code class="docutils literal notranslate"><span class="pre">SystemCapabilitiesQuery</span></code>), which <code class="docutils literal notranslate"><span class="pre">ProviderQueryRegistrar</span></code> registers
