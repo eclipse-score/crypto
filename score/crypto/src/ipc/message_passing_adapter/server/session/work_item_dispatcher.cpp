@@ -67,7 +67,7 @@ score::crypto::Expected<std::monostate, DaemonErrorCode> WorkItemDispatcher::OnR
     score::cpp::span<const std::uint8_t> message) noexcept
 {
     const auto received_at = std::chrono::steady_clock::now();
-    if (message.size() > ipc::kMaxPayloadBytes)
+    if (message.size() > ipc::kMaxRequestPayloadBytes)
     {
         score::mw::log::LogError() << "[MESSAGE_PASSING_SERVER] Rejected oversized request (size=" << message.size()
                                    << ")";

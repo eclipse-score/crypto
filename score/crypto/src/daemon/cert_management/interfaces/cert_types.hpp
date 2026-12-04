@@ -18,6 +18,7 @@
 #include "score/crypto/src/daemon/common/types.hpp"
 #include "score/crypto/types/certificate.hpp"
 #include "score/crypto/types/common.hpp"
+#include "score/crypto/types/distinguished_name.hpp"
 
 #include <array>
 #include <climits>
@@ -138,6 +139,12 @@ struct CertChainMetadata
 
     /// Key algorithm name derived from the public key (e.g., "RSA-2048", "ECDSA-P256"); empty when no name is mapped.
     std::string public_key_algorithm;
+
+    /// Structured subject in encoded order, independently of its formatted representation.
+    score::crypto::DistinguishedName subject_dn;
+
+    /// Structured issuer; values retain ASN.1 DER even when UTF-8 conversion is unavailable.
+    score::crypto::DistinguishedName issuer_dn;
 };
 
 /// @brief Encoded CRL data and associated metadata.

@@ -15,6 +15,7 @@
 #define SCORE_CRYPTO_SRC_API_TYPES_CERTIFICATE_HPP
 
 #include "score/crypto/types/common.hpp"
+#include "score/crypto/types/distinguished_name.hpp"
 
 #include <array>
 #include <cstddef>

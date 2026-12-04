@@ -79,6 +79,8 @@ score::crypto::Expected<common::ResponseParameters, common::DaemonErrorCode> Bui
     // The key bytes are not part of this response; the caller fetches them through GET_CERTIFICATE_PUBLIC_KEY.
     out.push_back(static_cast<std::uint64_t>(meta.public_key_der.size()));
     out.push_back(common::OwnedString{meta.public_key_algorithm});
+    out.push_back(meta.subject_dn);
+    out.push_back(meta.issuer_dn);
     return ResponseWithinBudget(std::move(out));
 }
 

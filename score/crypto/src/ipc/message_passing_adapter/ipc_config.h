@@ -60,18 +60,30 @@ static_assert(kServerNotificationCapacityPerConnection == kMaxOutstandingOperati
 static_assert(kMaxOutstandingOperationsPerConnection <= kServerNotificationCapacityPerConnection,
               "The per-connection operation limit must leave notification capacity available");
 
-/// @brief Maximum serialized IPC payload size in bytes.
-inline constexpr std::uint16_t kMaxPayloadBytes = protocol_config::kMaxSerializedBytes;
+/// @brief Maximum serialized client-to-daemon IPC payload size in bytes.
+inline constexpr std::uint16_t kMaxRequestPayloadBytes = protocol_config::kMaxSerializedRequestBytes;
+
+/// @brief Maximum serialized daemon-to-client IPC payload size in bytes.
+/// @note The daemon reserves this size for each queued notification of every open connection
+/// (kServerNotificationCapacityPerConnection slots), so raising it scales daemon memory accordingly.
+inline constexpr std::uint16_t kMaxResponsePayloadBytes = protocol_config::kMaxSerializedResponseBytes;
 
 // IPC should be able to transfer the full protocol buffer
-static_assert(kMaxPayloadBytes >= protocol_config::kMaxSerializedBytes,
-              "IPC must be able to transfer the full protocol buffer");
+static_assert(kMaxRequestPayloadBytes >= protocol_config::kMaxSerializedRequestBytes,
+              "IPC must be able to transfer the full protocol request buffer");
+static_assert(kMaxResponsePayloadBytes >= protocol_config::kMaxSerializedResponseBytes,
+              "IPC must be able to transfer the full protocol response buffer");
 
-// score communication message passing under QNX currently has a limit of 2088 Bytes
+// score communication message passing under QNX currently has a limit of 2088 Bytes for client-to-server
+// messages. Server-to-client replies and notifications are delivered through MsgReply and are bounded only by
+// the configured reply/notify sizes.
 // See: https://github.com/eclipse-score/communication/issues/848
-static_assert(kMaxPayloadBytes <= 2088U, "Payload size exceeds QNX message passing limit");
+static_assert(kMaxRequestPayloadBytes <= 2088U, "Request payload size exceeds QNX message passing limit");
 
-static_assert(std::is_same_v<decltype(kMaxPayloadBytes), const std::uint16_t>, "MW COM uses uint16_t for payload size");
+static_assert(std::is_same_v<decltype(kMaxRequestPayloadBytes), const std::uint16_t>,
+              "MW COM uses uint16_t for payload size");
+static_assert(std::is_same_v<decltype(kMaxResponsePayloadBytes), const std::uint16_t>,
+              "MW COM uses uint16_t for payload size");
 
 /// @brief Additional client wait time for a terminal response after the daemon-side timeout.
 /// @details The requested timeout is used and sent to the daemon, however the client does also enforce

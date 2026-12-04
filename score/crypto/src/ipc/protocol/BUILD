@@ -41,6 +41,7 @@ cc_library(
     deps = [
         "//score/crypto/src/daemon/control_plane",
         ":protocol_config",
+        "//score/crypto/types:distinguished_name",
         "@score_baselibs//score/flatbuffers:flatbufferscpp",
         "@score_baselibs//score/language/futurecpp",
     ],
@@ -52,7 +53,10 @@ cc_test(
     deps = [
         ":protocol",
         ":protocol_config",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/types:distinguished_name",
         "@googletest//:gtest_main",
+        "@score_baselibs//score/flatbuffers:flatbufferscpp",
     ],
     testonly = True,
 )

@@ -201,6 +201,28 @@ cc_binary(
 )
 
 cc_binary(
+    name = "score_api_certificate_test",
+    testonly = True,
+    srcs = [
+        "certificate_dn_fixture.hpp",
+        "certificate_field_access_fixture.hpp",
+        "score_api_certificate_test.cpp",
+    ],
+    data = [
+        "//score/tests/test_vectors/config:integration_test_config",
+    ],
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//score/crypto:crypto_stack",
+        "@googletest//:gtest",
+        "@score_baselibs//score/serialization/strategies:hex_string_to_bytes",
+    ],
+)
+
+cc_binary(
     name = "score_api_key_permissions_test",
     srcs = ["score_api_key_permissions_test.cpp"],
     data = [
@@ -261,6 +283,7 @@ integration_test(
             ":score_api_signature_test",
             ":score_api_key_import_export_test",
             ":score_api_key_slot_info_test",
+            ":score_api_certificate_test",
         ],
         "//conditions:default": [],
     }),
@@ -279,7 +302,7 @@ integration_test(
         "//score/tests/test_vectors/hash:hash_test_vectors_pkg",
         "//score/tests/test_vectors/mac:mac_test_vectors_pkg",
     ] + select({
-        # Read by the cipher and ECDSA tests, which need the OpenSSL provider.
+        # Read by tests that require the OpenSSL backend in the daemon.
         "//score/crypto/src/backend:openssl_backend_active": [
             "//score/tests/test_vectors/block_cipher/CBC-AES128:block_cipher_test_vectors_pkg",
             "//score/tests/test_vectors/block_cipher/CBC-AES192:block_cipher_test_vectors_pkg",
