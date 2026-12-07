@@ -918,6 +918,7 @@ score::Result<std::unique_ptr<ITrustStoreObject>> CryptoContextImpl::GetTrustSto
             MakeError(CryptoErrorCode::kOperationFailed, "GetTrustStoreObject: member count not representable")};
     }
 
+    // The loop is bounded by the entries present, not by the count, and a response is one transport frame.
     const auto count = static_cast<std::size_t>(count_res.value());
     std::vector<std::uint64_t> slot_node_ids{};
     for (std::size_t i = 0U; i < count; ++i)

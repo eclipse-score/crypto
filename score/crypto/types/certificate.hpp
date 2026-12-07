@@ -178,6 +178,10 @@ enum class MemberKind : uint8_t
 /// Only kEnabled members are used as trust anchors. Every other status makes the
 /// member unavailable; kDisabled is administrative, while conditional-external
 /// statuses report the specific acceptance condition and take precedence.
+/// A status describes trust-store membership only: kEnabled does not state that
+/// the certificate is self-signed, a CA, or currently valid. Those are properties
+/// of the certificate, read through ICryptoContext::GetCertificateObject() with
+/// MemberInfo::slot_id.
 enum class MemberStatus : uint8_t
 {
     kEnabled = 0U,              ///< Active anchor for chain building.
