@@ -24,6 +24,7 @@
 #include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
 #include "score/crypto/types/certificate.hpp"
 #include "score/crypto/types/common.hpp"
+#include "score/crypto/src/common/checked_narrow.hpp"
 
 #include "score/mw/log/logging.h"
 #include "score/result/result.h"
@@ -72,16 +73,6 @@ CryptoErrorCode GetResponseError(const proto::ControlResponseValidator& validato
                                  const CryptoErrorCode fallback = CryptoErrorCode::kOperationFailed) noexcept
 {
     return validator.getOperationError().value_or(fallback);
-}
-
-// A size or count from a response as std::size_t; empty when the value does not fit.
-constexpr std::optional<std::size_t> ToSize(const std::uint64_t value) noexcept
-{
-    if (value > std::numeric_limits<std::size_t>::max())
-    {
-        return std::nullopt;
-    }
-    return static_cast<std::size_t>(value);
 }
 
 }  // namespace
@@ -310,7 +301,7 @@ score::Result<std::vector<CryptoResourceGuard>> CertManagementContextImpl::Parse
             score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "CERT_PARSE_CHAIN response missing count")};
     }
 
-    const auto count_size = ToSize(count_res.value());
+    const auto count_size = CheckedNarrow<std::size_t>(count_res.value());
     if (!count_size.has_value())
     {
         return score::Result<std::vector<CryptoResourceGuard>>{
@@ -481,7 +472,7 @@ score::Result<std::size_t> CertManagementContextImpl::GetCertificateExportSize(c
             score::unexpect,
             MakeError(CryptoErrorCode::kOperationFailed, "CERT_GET_EXPORT_SIZE response missing size")};
     }
-    const auto size = ToSize(size_res.value());
+    const auto size = CheckedNarrow<std::size_t>(size_res.value());
     if (!size.has_value())
     {
         return score::Result<std::size_t>{
@@ -574,7 +565,7 @@ score::Result<std::size_t> CertManagementContextImpl::GetConvertedCertificateSiz
             score::unexpect,
             MakeError(CryptoErrorCode::kOperationFailed, "CERT_GET_CONVERT_SIZE response missing size")};
     }
-    const auto size = ToSize(size_res.value());
+    const auto size = CheckedNarrow<std::size_t>(size_res.value());
     if (!size.has_value())
     {
         return score::Result<std::size_t>{

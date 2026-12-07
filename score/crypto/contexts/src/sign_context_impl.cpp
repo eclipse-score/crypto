@@ -21,6 +21,7 @@
 #include "score/crypto/src/daemon/control_plane/control_protocol.h"
 #include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/sign_handler_operations.hpp"
+#include "score/crypto/src/common/checked_narrow.hpp"
 
 #include "score/result/result.h"
 #include "score/span.hpp"
@@ -345,7 +346,15 @@ std::size_t SignContextImpl::GetSignatureSize() const noexcept
         return 0U;
     }
 
-    return static_cast<std::size_t>(size_result.value());
+    const auto size = CheckedNarrow<std::size_t>(size_result.value());
+    if (!size.has_value())
+    {
+        score::mw::log::LogError() << kLogPrefix << "SIGN_GET_SIZE size not representable";
+        return 0U;
+    }
+
+    return size.value();
+
 }
 
 }  // namespace crypto

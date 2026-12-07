@@ -114,6 +114,7 @@ cc_library(
         "//score/crypto/src/daemon/cert_management:cert_management_operations",
         "//score/crypto/src/daemon/cert_management:crl_metadata_wire_layout",
         "//score/crypto/src/daemon/mediator:mediator_operations",
+        "//score/crypto/src/common:checked_narrow",
         "@score_baselibs//score/mw/log",
         "@score_baselibs//score/result",
     ],
