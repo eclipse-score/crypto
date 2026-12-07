@@ -21,6 +21,7 @@
 #include "score/crypto/src/daemon/control_plane/control_protocol.h"
 #include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/hash_handler_operations.hpp"
+#include "score/crypto/contexts/src/size_conversion.hpp"
 
 #include "score/result/result.h"
 #include "score/span.hpp"
@@ -362,7 +363,17 @@ std::size_t HashContextImpl::GetDigestSize() const noexcept
         return 0;
     }
 
-    return static_cast<std::size_t>(size_result.value());
+    const auto size = ToSize(size_result.value());
+    if (!size.has_value())
+    {
+        score::mw::log::LogError()
+            << "[API][HashContextImpl] ERROR: HASH_GET_DIGEST_SIZE size not representable";
+        return 0;
+    }
+
+    return size.value();
+
+
 }
 
 }  // namespace crypto

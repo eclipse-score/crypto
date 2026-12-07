@@ -24,6 +24,7 @@
 #include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
 #include "score/crypto/types/certificate.hpp"
 #include "score/crypto/types/common.hpp"
+#include "score/crypto/contexts/src/size_conversion.hpp"
 
 #include "score/mw/log/logging.h"
 #include "score/result/result.h"
@@ -72,16 +73,6 @@ CryptoErrorCode GetResponseError(const proto::ControlResponseValidator& validato
                                  const CryptoErrorCode fallback = CryptoErrorCode::kOperationFailed) noexcept
 {
     return validator.getOperationError().value_or(fallback);
-}
-
-// A size or count from a response as std::size_t; empty when the value does not fit.
-constexpr std::optional<std::size_t> ToSize(const std::uint64_t value) noexcept
-{
-    if (value > std::numeric_limits<std::size_t>::max())
-    {
-        return std::nullopt;
-    }
-    return static_cast<std::size_t>(value);
 }
 
 }  // namespace
