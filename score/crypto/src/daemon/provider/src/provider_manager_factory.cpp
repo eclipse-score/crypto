@@ -110,7 +110,7 @@ score::crypto::Expected<std::shared_ptr<ProviderManager>, common::DaemonErrorCod
 {
     const auto& construction_policy = config.GetProviderConstructionPolicy();
     const auto& routing_policy = config.GetProviderRoutingPolicy();
-    if (!config.Validate())
+    if (!construction_policy.Validate() || !routing_policy.Validate(construction_policy))
     {
         score::mw::log::LogError() << "[ProviderManagerFactory] Invalid provider policy configuration";
         return score::crypto::make_unexpected(common::DaemonErrorCode::kInvalidArgument);

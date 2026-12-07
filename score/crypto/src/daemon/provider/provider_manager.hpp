@@ -227,6 +227,8 @@ class ProviderManager
      *
      * Called by IProviderFactory implementations during CreateAndRegister().
      * Automatically assigns a numeric ID (0, 1, 2, ...) in registration order.
+     * Registration is a synchronous startup operation and must complete before
+     * the manager is exposed to concurrent runtime access.
      *
      * @param providerName Human-readable name for the provider
      * @param provider Shared pointer to the provider instance

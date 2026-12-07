@@ -233,7 +233,6 @@ bool ProviderManager::RegisterProvider(const common::ProviderName& providerName,
                                        std::shared_ptr<IProvider> provider,
                                        common::CryptoProviderType cryptoType)
 {
-    std::lock_guard<std::mutex> lock(m_providerMutex);
     if (m_isShutdown.load())
     {
         score::mw::log::LogError() << "[ProviderManager] Cannot register a provider after shutdown";
