@@ -444,6 +444,7 @@ cc_library(
         "//score/crypto/tests/cert_management:__pkg__",
     ],
     deps = [
+        ":cert_management_core",
         ":cert_management_daemon_headers",
         ":cert_management_headers",
         ":cert_management_internal_headers",
@@ -461,9 +462,8 @@ cc_library(
 )
 
 cc_library(
-    name = "cert_management",
+    name = "cert_management_core",
     srcs = [
-        "cert_management_module.cpp",
         "core/cert_entry.cpp",
         "resolver/cert_slot_resource_resolver.cpp",
         "resolver/trust_store_resource_resolver.cpp",
@@ -489,18 +489,12 @@ cc_library(
         "truststore/trust_store_manager.cpp",
     ],
     linkstatic = True,
-    visibility = [
-        "//score/crypto/src/daemon:__pkg__",
-        "//score/crypto/src/daemon:__subpackages__",
-        "//score/crypto/tests/cert_management:__pkg__",
-    ],
     deps = [
         ":cert_management_headers",
         ":cert_management_runtime_headers",
         ":cert_management_slot_backend_headers",
         ":cert_management_internal_headers",
         ":cert_management_daemon_headers",
-        ":cert_management_context",
         ":cert_object_response_builder",
         "//score/crypto/src/daemon/common/context:context_registration",
         "//score/crypto/src/daemon/common/context:context_types",
@@ -509,6 +503,29 @@ cc_library(
         "//score/crypto/src/daemon/common/storage:kv_deployment",
         "//score/crypto/src/daemon/config",
         "//score/crypto/src/daemon/control_plane:request_handler_hdr",
+        "//score/crypto/src/daemon/mediator:mediator_operations",
+        "//score/crypto/src/daemon/provider:provider_manager",
+        "@score_baselibs//score/mw/log",
+    ],
+)
+
+cc_library(
+    name = "cert_management",
+    srcs = ["cert_management_module.cpp"],
+    linkstatic = True,
+    visibility = [
+        "//score/crypto/src/daemon:__pkg__",
+        "//score/crypto/src/daemon:__subpackages__",
+        "//score/crypto/tests/cert_management:__pkg__",
+    ],
+    deps = [
+        ":cert_management_context",
+        ":cert_management_core",
+        ":cert_management_daemon_headers",
+        ":cert_management_internal_headers",
+        "//score/crypto/src/daemon/common/context:context_registration",
+        "//score/crypto/src/daemon/common/context:context_types",
+        "//score/crypto/src/daemon/config",
         "//score/crypto/src/daemon/mediator:mediator_operations",
         "//score/crypto/src/daemon/provider:provider_manager",
         "@score_baselibs//score/mw/log",
