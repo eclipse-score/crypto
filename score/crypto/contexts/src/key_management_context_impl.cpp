@@ -26,6 +26,7 @@
 #include "score/crypto/src/daemon/control_plane/control_protocol.h"
 #include "score/crypto/src/daemon/key_management/interfaces/key_management_operations.hpp"
 #include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
+#include "score/crypto/contexts/src/size_conversion.hpp"
 
 #include "score/result/result.h"
 #include "score/span.hpp"
@@ -610,7 +611,15 @@ score::Result<std::size_t> KeyManagementContextImpl::GetExportKeySize(const Cryp
             MakeError(CryptoErrorCode::kOperationFailed, "KEY_GET_EXPORT_SIZE response has invalid size type")};
     }
 
-    return static_cast<std::size_t>(size_result.value());
+    const auto size = ToSize(size_result.value());
+    if (!size.has_value())
+    {
+        return score::Result<std::size_t>{
+        score::unexpect,
+        MakeError(CryptoErrorCode::kOperationFailed, "KEY_GET_EXPORT_SIZE size not representable")};
+    }
+
+    return size.value();
 }
 
 score::Result<std::monostate> KeyManagementContextImpl::ClearKey(const CryptoResourceId& /*key*/)

@@ -21,6 +21,7 @@
 #include "score/crypto/src/daemon/control_plane/control_protocol.h"
 #include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/cipher_handler_operations.hpp"
+#include "score/crypto/contexts/src/size_conversion.hpp"
 
 #include "score/result/result.h"
 #include "score/span.hpp"
@@ -376,7 +377,15 @@ score::Result<std::size_t> CipherContextImpl::GetMaximumOutputSize(std::size_t i
                                                     "CIPHER_GET_MAX_OUTPUT_SIZE response has invalid parameter type")};
     }
 
-    return static_cast<std::size_t>(size_result.value());
+    const auto size = ToSize(size_result.value());
+    if (!size.has_value())
+    {
+        return score::Result<std::size_t>{
+        score::unexpect,
+        MakeError(CryptoErrorCode::kOperationFailed, "CIPHER_GET_MAX_OUTPUT_SIZE size not representable")};
+    }
+
+    return size.value();
 }
 
 }  // namespace crypto
