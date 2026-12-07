@@ -14,6 +14,7 @@
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/factory/openssl_handler_factory.hpp"
 #include "score/crypto/src/daemon/common/daemon_error.hpp"
 #include "score/crypto/src/daemon/provider/executors/key_mgmt_executor.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/openssl/operations/aead/openssl_aead_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/cipher/openssl_cipher_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/hash/openssl_hash_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/key_management/openssl_key_management_handler.hpp"
@@ -25,6 +26,7 @@
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/verify/openssl_ecdsa_verify_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/verify/openssl_ed25519_verify_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/verify/openssl_rsa_pss_verify_handler.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/operations/aead/aead_executor.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/operations/cipher/cipher_executor.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/operations/hash/hash_executor.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/operations/mac/mac_executor.hpp"
@@ -92,6 +94,20 @@ score::Result<HandlerSptr> OpenSslHandlerFactory::CreateCipherHandler(const Algo
     }
     auto cipher_executor = std::make_unique<operations::cipher::CipherExecutor>();
     return std::make_shared<OpenSslCipherHandler>(std::move(cipher_executor), algorithm);
+}
+
+score::Result<HandlerSptr> OpenSslHandlerFactory::CreateAeadHandler(const AlgorithmDescriptor& algorithm)
+{
+    if (!OpenSslAeadHandler::IsAlgorithmSupported(algorithm))
+    {
+        score::result::Error error(
+            static_cast<score::result::ErrorCode>(score::crypto::CryptoErrorCode::kUnsupportedAlgorithm),
+            score::crypto::kCryptoErrorDomain,
+            "Algorithm not supported for handler: " + std::string{algorithm.name});
+        return score::Result<HandlerSptr>(score::unexpect, error);
+    }
+    auto aead_executor = std::make_unique<operations::aead::AeadExecutor>();
+    return std::make_shared<OpenSslAeadHandler>(std::move(aead_executor), algorithm);
 }
 
 // Each signature family claims the algorithms it serves; an identifier no

@@ -11,9 +11,10 @@
  * SPDX-License-Identifier: Apache-2.0
  ********************************************************************************/
 
-#ifndef SCORE_CRYPTO_FUTURE_CONFIG_AEAD_CONTEXT_CONFIG_HPP
-#define SCORE_CRYPTO_FUTURE_CONFIG_AEAD_CONTEXT_CONFIG_HPP
+#ifndef SCORE_CRYPTO_CONFIG_AEAD_CONTEXT_CONFIG_HPP
+#define SCORE_CRYPTO_CONFIG_AEAD_CONTEXT_CONFIG_HPP
 
+#include "score/crypto/common/crypto_resource_guard.hpp"
 #include "score/crypto/config/base_context_config.hpp"
 #include "score/crypto/types/common.hpp"
 
@@ -25,8 +26,10 @@ namespace crypto
 
 /// @brief Configuration for AEAD context creation.
 ///
-/// Requires an algorithm, key, and cipher direction. Typical algorithms
-/// include AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305.
+/// Requires an algorithm, a key, and a cipher direction.
+/// The OpenSSL software provider serves AES-128-GCM, AES-192-GCM and AES-256-GCM.
+/// The PKCS#11 provider serves no AEAD.
+/// When provider is omitted, the daemon resolves it from the key's underlying primary_provider.
 ///
 /// @par Example
 /// @code
@@ -88,4 +91,4 @@ struct AeadContextConfig : public BaseContextConfig
 
 }  // namespace score
 
-#endif  // SCORE_CRYPTO_FUTURE_CONFIG_AEAD_CONTEXT_CONFIG_HPP
+#endif  // SCORE_CRYPTO_CONFIG_AEAD_CONTEXT_CONFIG_HPP

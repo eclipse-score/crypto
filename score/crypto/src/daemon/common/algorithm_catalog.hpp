@@ -165,11 +165,10 @@ static_assert((static_cast<std::uint16_t>(Algorithm::kEcdsaP256Sha256) == 18U) &
 ///
 /// @note @c key_bits is the nominal key length: the AES variant, the curve
 ///       order, or the default secret length for HMAC.
-/// @note @c output_size is the fixed length in bytes of the digest, MAC or
-///       signature. It is zero where the output length follows the input, as
-///       for ciphers. ECDSA signatures use the fixed-length IEEE P1363 r||s
-///       form, which is the wire format of this stack; RSA-PSS signatures are
-///       as long as the modulus and Ed25519 signatures are 64 bytes.
+/// @note @c output_size is the fixed length in bytes of the digest, MAC, signature or AEAD tag.
+///       It is zero where the output length follows the input, as for unauthenticated ciphers.
+///       ECDSA signatures use the fixed-length IEEE P1363 r||s form, which is the wire format of this stack.
+///       RSA-PSS signatures are as long as the modulus, and Ed25519 signatures are 64 bytes.
 /// @note For RSA @c key_bits is the modulus length; for Ed25519 it is 256.
 struct AlgorithmDescriptor
 {
@@ -267,7 +266,7 @@ namespace algorithm_catalog_detail
             HashFunction::kNone,
             EccCurve::kNone,
             CipherMode::kGcm,
-            0U,
+            16U,
             1U,
             12U};
 }

@@ -87,6 +87,17 @@ cc_library(
     ],
 )
 
+# AEAD handler operations header-only library
+cc_library(
+    name = "aead_handler_operations",
+    hdrs = ["operations/aead_handler_operations.hpp"],
+    visibility = ["//:__subpackages__"],
+    deps = [
+        ":stream_operation",
+        "//score/crypto/src/daemon/common",
+    ],
+)
+
 # Cipher handler operations header-only library
 cc_library(
     name = "cipher_handler_operations",

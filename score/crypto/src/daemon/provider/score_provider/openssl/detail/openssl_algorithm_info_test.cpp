@@ -21,6 +21,7 @@
 #include "score/crypto/src/daemon/provider/score_provider/openssl/detail/openssl_algorithm_info.hpp"
 
 #include "score/crypto/src/daemon/common/algorithm_catalog.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/openssl/operations/aead/openssl_aead_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/cipher/openssl_cipher_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/hash/openssl_hash_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/operations/mac/openssl_hmac_handler.hpp"
@@ -115,6 +116,26 @@ TEST(OpenSslAlgorithmInfoTest, CipherHandlerServesAesCbcRows)
     }
     EXPECT_EQ(detail::ToEvpCipherName(Row("AES-256-GCM")), nullptr);
     EXPECT_EQ(detail::ToEvpCipherName(Row("AES-256")), nullptr);
+}
+
+/// Only the AEAD category reaches the AEAD path, so a GCM row is never served as a plain cipher.
+TEST(OpenSslAlgorithmInfoTest, AeadHandlerServesAesGcmRows)
+{
+    const std::set<std::string_view> expected{"AES-128-GCM", "AES-192-GCM", "AES-256-GCM"};
+    EXPECT_EQ(ServedRows(handler::OpenSslAeadHandler::IsAlgorithmSupported), expected);
+    for (const auto name : expected)
+    {
+        EXPECT_STREQ(detail::ToEvpAeadName(Row(name)), std::string{name}.c_str());
+        EXPECT_EQ(detail::ToEvpCipherName(Row(name)), nullptr) << name;
+    }
+}
+
+TEST(OpenSslAlgorithmInfoTest, AeadNameIsNullForNonAeadRows)
+{
+    for (const auto name : {"AES-128-CBC", "AES-192-CBC", "AES-256-CBC", "HMAC-SHA256", "AES-256-CMAC", "AES-256"})
+    {
+        EXPECT_EQ(detail::ToEvpAeadName(Row(name)), nullptr) << name;
+    }
 }
 
 /// ECDSA is served on every curve with every SHA-2 digest; each family claims its own rows.

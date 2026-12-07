@@ -87,6 +87,29 @@ cc_binary(
 )
 
 cc_binary(
+    name = "score_api_aead_test",
+    srcs = ["score_api_aead_test.cpp"],
+    data = [
+        "//score/tests/test_vectors/aead/GCM-AES128:aead_test_vectors",
+        "//score/tests/test_vectors/aead/GCM-AES192:aead_test_vectors",
+        "//score/tests/test_vectors/aead/GCM-AES256:aead_test_vectors",
+        "//score/tests/test_vectors/config:integration_test_config",
+    ],
+    defines = select({
+        "//score/crypto/src/backend:pkcs11_backend_enabled": ["SCORE_CRYPTO_HARDWARE_BACKEND_ENABLED=1"],
+        "//conditions:default": [],
+    }),
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//score/crypto:crypto_stack",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_binary(
     name = "score_api_cipher_test",
     srcs = ["score_api_cipher_test.cpp"],
     data = [
@@ -255,6 +278,7 @@ integration_test(
         "//conditions:default": [],
     }) + select({
         "//score/crypto/src/backend:openssl_backend_active": [
+            ":score_api_aead_test",
             ":score_api_cipher_test",
             ":score_api_random_test",
             ":score_api_ecdsa_test",
@@ -279,8 +303,11 @@ integration_test(
         "//score/tests/test_vectors/hash:hash_test_vectors_pkg",
         "//score/tests/test_vectors/mac:mac_test_vectors_pkg",
     ] + select({
-        # Read by the cipher and ECDSA tests, which need the OpenSSL provider.
+        # Read by the AEAD, cipher and ECDSA tests, which need the OpenSSL provider.
         "//score/crypto/src/backend:openssl_backend_active": [
+            "//score/tests/test_vectors/aead/GCM-AES128:aead_test_vectors_pkg",
+            "//score/tests/test_vectors/aead/GCM-AES192:aead_test_vectors_pkg",
+            "//score/tests/test_vectors/aead/GCM-AES256:aead_test_vectors_pkg",
             "//score/tests/test_vectors/block_cipher/CBC-AES128:block_cipher_test_vectors_pkg",
             "//score/tests/test_vectors/block_cipher/CBC-AES192:block_cipher_test_vectors_pkg",
             "//score/tests/test_vectors/block_cipher/CBC-AES256:block_cipher_test_vectors_pkg",

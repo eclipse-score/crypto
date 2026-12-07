@@ -93,6 +93,7 @@ cc_library(
     deps = [
         ":common",
         "//score/crypto/src/daemon/key_management:key_management_operations",
+        "//score/crypto/src/daemon/provider/handler:aead_handler_operations",
         "//score/crypto/src/daemon/provider/handler:cipher_handler_operations",
         "//score/crypto/src/daemon/provider/handler:hash_handler_operations",
         "//score/crypto/src/daemon/provider/handler:mac_handler_operations",

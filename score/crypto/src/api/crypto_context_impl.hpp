@@ -66,6 +66,7 @@ class CryptoContextImpl final : public ICryptoContext
     score::Result<std::unique_ptr<IKeyManagementContext>> CreateKeyManagementContext(
         const KeyManagementContextConfig& config) override;
     score::Result<std::unique_ptr<ICipherContext>> CreateCipherContext(const CipherContextConfig& config) override;
+    score::Result<std::unique_ptr<IAeadContext>> CreateAeadContext(const AeadContextConfig& config) override;
     score::Result<std::unique_ptr<ISignContext>> CreateSignContext(const SignContextConfig& config) override;
     score::Result<std::unique_ptr<IVerifySignatureContext>> CreateVerifySignatureContext(
         const VerifySignatureContextConfig& config) override;

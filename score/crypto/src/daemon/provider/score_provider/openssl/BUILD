@@ -127,20 +127,28 @@ cc_test(
 # Header-only library for OpenSSL algorithm detail headers.
 cc_library(
     name = "openssl_detail_headers",
-    hdrs = ["detail/openssl_algorithm_info.hpp"],
+    hdrs = [
+        "detail/openssl_algorithm_info.hpp",
+        "detail/symmetric_key.hpp",
+    ],
     implementation_deps = ["@score_openssl//:openssl"],
     target_compatible_with = select({
         "//score/crypto/src/backend:openssl_backend_active": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     visibility = ["//:__subpackages__"],
-    deps = ["//score/crypto/src/daemon/common:algorithm_catalog"],
+    deps = [
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common:algorithm_catalog",
+        "//score/crypto/src/daemon/common/context:handler_headers",
+    ],
 )
 
 cc_library(
     name = "provider_openssl_headers",
     hdrs = [
         "detail/signature_common.hpp",
+        "operations/aead/openssl_aead_handler.hpp",
         "operations/cipher/openssl_cipher_handler.hpp",
         "operations/factory/openssl_handler_factory.hpp",
         "operations/hash/openssl_hash_handler.hpp",
@@ -168,6 +176,7 @@ cc_library(
         "//score/crypto/src/daemon/key_management:key_management_headers",
         "//score/crypto/src/daemon/provider/executors:key_mgmt_executor",
         "//score/crypto/src/daemon/provider/score_provider",
+        "//score/crypto/src/daemon/provider/score_provider/operations/aead:score_aead_handler",
         "//score/crypto/src/daemon/provider/score_provider/operations/cipher:score_cipher_handler",
         "//score/crypto/src/daemon/provider/score_provider/operations/factory:score_handler_factory",
         "//score/crypto/src/daemon/provider/score_provider/operations/hash:score_hash_handler",
@@ -184,6 +193,7 @@ cc_library(
     srcs = [
         "detail/signature_common.cpp",
         "detail/openssl_algorithm_info.hpp",
+        "detail/symmetric_key.cpp",
         "key_management/detail/openssl_asymmetric_key.cpp",
         "key_management/detail/openssl_key_handle.hpp",
         "key_management/openssl_ec_key_pair.cpp",
@@ -192,6 +202,7 @@ cc_library(
         "key_management/openssl_key_handler.cpp",
         "key_management/openssl_rsa_key_pair.cpp",
         "key_management/openssl_symmetric_key.cpp",
+        "operations/aead/openssl_aead_handler.cpp",
         "operations/cipher/openssl_cipher_handler.cpp",
         "operations/factory/openssl_handler_factory.cpp",
         "operations/hash/openssl_hash_handler.cpp",
@@ -247,6 +258,25 @@ cc_test(
         "//score/crypto/src/daemon/common:algorithm_catalog",
         "//score/crypto/src/daemon/common:algorithm_info",
         "@score_openssl//:openssl",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "symmetric_key_test",
+    srcs = ["detail/symmetric_key_test.cpp"],
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":openssl_detail_headers",
+        ":openssl_key_management_headers",
+        ":provider_openssl_library",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common:algorithm_catalog",
+        "//score/crypto/src/daemon/common/context:handler_headers",
+        "//score/crypto/src/daemon/key_management:key_management_headers",
         "@googletest//:gtest_main",
     ],
 )

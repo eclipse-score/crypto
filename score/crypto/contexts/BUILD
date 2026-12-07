@@ -31,6 +31,7 @@ cc_library(
 cc_library(
     name = "crypto_contexts",
     hdrs = [
+        "i_aead_context.hpp",
         "i_cipher_context.hpp",
         "i_hash_context.hpp",
         "i_key_management_context.hpp",
@@ -75,6 +76,7 @@ cc_library(
 cc_library(
     name = "crypto_contexts_impl",
     srcs = [
+        "src/aead_context_impl.cpp",
         "src/cert_management_context_impl.cpp",
         "src/cert_resource_id_checks.hpp",
         "src/cipher_context_impl.cpp",
@@ -87,6 +89,7 @@ cc_library(
         "src/verify_signature_context_impl.cpp",
     ],
     hdrs = [
+        "src/aead_context_impl.hpp",
         "src/cert_management_context_impl.hpp",
         "src/cipher_context_impl.hpp",
         "src/hash_context_impl.hpp",
@@ -112,6 +115,20 @@ cc_library(
         "//score/crypto/src/daemon/mediator:mediator_operations",
         "@score_baselibs//score/mw/log",
         "@score_baselibs//score/result",
+    ],
+)
+
+cc_test(
+    name = "aead_context_impl_test",
+    srcs = ["src/aead_context_impl_test.cpp"],
+    deps = [
+        ":crypto_contexts_impl",
+        "//score/crypto/src/api/control_plane",
+        "//score/crypto/src/api/data_plane:data_plane_client",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/mediator:mediator_operations",
+        "//score/crypto/src/daemon/provider/handler:aead_handler_operations",
+        "@googletest//:gtest_main",
     ],
 )
 
