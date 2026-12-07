@@ -14,12 +14,12 @@
 #ifndef SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_INTERFACES_I_CERT_SLOT_MANAGER_HPP
 #define SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_INTERFACES_I_CERT_SLOT_MANAGER_HPP
 
-#include "score/crypto/src/api/types/certificate.hpp"
-#include "score/crypto/src/api/types/common.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_object.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_types.hpp"
 #include "score/crypto/src/daemon/common/daemon_error.hpp"
 #include "score/crypto/src/daemon/data_manager/data_node.hpp"
+#include "score/crypto/types/certificate.hpp"
+#include "score/crypto/types/common.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -27,6 +27,9 @@
 
 namespace score::crypto::daemon::cert_management
 {
+
+/// Revision of a slot's certificate. It advances with every certificate write.
+using CertificateRevision = std::uint64_t;
 
 /// Read-only view of the certificate slot manager.
 ///
@@ -51,10 +54,11 @@ class ICertSlotManager
     /// @brief Load the certificate stored in a slot.
     /// @param slot      Slot to read.
     /// @param client_id Client requesting the read; checked against the slot's access policy.
+    /// @param revision Optional. Set on success to the revision the certificate was read at. A CRL write that
+    ///        passes it is refused if the slot's certificate has changed since.
     /// @return The parsed certificate, an access-policy or registry error, or the backend's error.
-    [[nodiscard]] virtual score::crypto::Expected<CertObject::Sptr, common::DaemonErrorCode> LoadCertificate(
-        CertSlotHandle slot,
-        data_manager::ClientId client_id) = 0;
+    [[nodiscard]] virtual score::crypto::Expected<CertObject::Sptr, common::DaemonErrorCode>
+    LoadCertificate(CertSlotHandle slot, data_manager::ClientId client_id, CertificateRevision* revision = nullptr) = 0;
 
     /// @brief Return the state and descriptive information of a slot.
     /// @param slot      Slot to inspect.

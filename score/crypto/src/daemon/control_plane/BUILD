@@ -32,7 +32,7 @@ cc_library(
     visibility = ["//:__subpackages__"],
     linkstatic = True,
     deps = [
-        "//score/crypto/src/api/common:crypto_common",
+        "//score/crypto/common:crypto_common",
         "//score/crypto/src/common:common_types",
         "//score/crypto/src/daemon/common",
         "@score_baselibs//score/mw/log",
@@ -61,7 +61,6 @@ cc_library(
         "//score/crypto/src/daemon/data_manager",
         "//score/crypto/src/daemon/data_plane",
         "//score/crypto/src/daemon/mediator",
-        "//score/crypto/src/daemon/provider:provider_manager",
         "@score_baselibs//score/language/futurecpp",
         "@score_baselibs//score/mw/log",
         "@score_baselibs//score/result",

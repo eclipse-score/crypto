@@ -14,8 +14,6 @@
 #ifndef SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_TRUSTSTORE_TRUST_STORE_HANDLER_HPP
 #define SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_TRUSTSTORE_TRUST_STORE_HANDLER_HPP
 
-#include "score/crypto/src/api/types/certificate.hpp"
-#include "score/crypto/src/api/types/common.hpp"
 #include "score/crypto/src/common/types.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_object.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_slot_config.hpp"
@@ -26,6 +24,8 @@
 #include "score/crypto/src/daemon/cert_management/slot/cert_slot_manager.hpp"
 #include "score/crypto/src/daemon/cert_management/slot/slot_registry.hpp"
 #include "score/crypto/src/daemon/common/daemon_error.hpp"
+#include "score/crypto/types/certificate.hpp"
+#include "score/crypto/types/common.hpp"
 
 #include <array>
 #include <cstdint>
@@ -287,6 +287,10 @@ class TrustStoreHandler final : public ITrustStoreHandler
     /// @return The certificate, the slot manager's empty-slot error, or the load error.
     [[nodiscard]] score::crypto::Expected<CertObject::Sptr, score::crypto::daemon::common::DaemonErrorCode>
     LoadCertificateCached(CertSlotHandle slot);
+    /// Record a write to the slot's certificate with the slot manager. Does nothing when the store has no
+    /// slot manager.
+    /// @param slot Slot whose certificate was written.
+    void OnCertificateWritten(CertSlotHandle slot);
     /// Evict the slot's certificate and CRL state from the slot manager's caches. Does nothing when the
     /// store has no slot manager.
     /// @param slot Slot whose cached state is evicted.

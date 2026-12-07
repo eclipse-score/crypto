@@ -25,15 +25,15 @@ score_coverage_scope(
     testonly = True,
     visibility = ["//visibility:private"],
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
 
         # TEMPORARY: Explicit API roots until certificate contexts and objects
         # are integrated into crypto_stack's production dependency graph.
-        "//score/crypto/src/api/types:types",
-        "//score/crypto/src/api/config:cert_context_configs",
-        "//score/crypto/src/api/contexts:cert_contexts",
-        "//score/crypto/src/api/objects:cert_objects",
-        "//score/crypto/src/api/future/common:future_common",
+        "//score/crypto/types:types",
+        "//score/crypto/config:cert_context_configs",
+        "//score/crypto/contexts:cert_contexts",
+        "//score/crypto/objects:cert_objects",
+        "//score/crypto/future/common:future_common",
 
         "//score/crypto/src/daemon:crypto_daemon",
         "//score/crypto/src/backend:active_pkcs11_backend",
@@ -42,7 +42,7 @@ score_coverage_scope(
         "//score/crypto/src/backend/score_provider:backend",
         "//score/crypto/src/daemon/provider:provider_manager_factory",
         "//score/crypto/src/daemon/cert_management:cert_object_response_builder",
-        "//score/crypto/src/daemon/provider/cert_management:cert_management_operation_codes",
+        "//score/crypto/src/daemon/cert_management:cert_management_operations",
         "//score/crypto/src/ipc/message_passing_adapter:message_passing_server",
         "//score/cryptoki:cryptoki_cdylib_wrapped",
         "//score/cryptoki:cryptoki_headers",

@@ -14,10 +14,10 @@
 #ifndef SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_INTERFACES_CERT_TYPES_HPP
 #define SCORE_CRYPTO_SRC_DAEMON_CERT_MANAGEMENT_INTERFACES_CERT_TYPES_HPP
 
-#include "score/crypto/src/api/types/certificate.hpp"
-#include "score/crypto/src/api/types/common.hpp"
 #include "score/crypto/src/common/types.hpp"
 #include "score/crypto/src/daemon/common/types.hpp"
+#include "score/crypto/types/certificate.hpp"
+#include "score/crypto/types/common.hpp"
 
 #include <array>
 #include <climits>
@@ -132,6 +132,12 @@ struct CertChainMetadata
 
     /// True when the BasicConstraints extension marks this as a CA certificate.
     bool is_ca{false};
+
+    /// DER-encoded SubjectPublicKeyInfo of the certificate's public key.
+    std::vector<uint8_t> public_key_der;
+
+    /// Key algorithm name derived from the public key (e.g., "RSA-2048", "ECDSA-P256"); empty when no name is mapped.
+    std::string public_key_algorithm;
 };
 
 /// @brief Encoded CRL data and associated metadata.
