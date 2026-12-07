@@ -208,6 +208,23 @@ cc_test(
 )
 
 cc_test(
+    name = "trust_store_context_handler_test",
+    srcs = ["context/trust_store/context_handler_test.cpp"],
+    deps = [
+        ":cert_management",
+        ":cert_management_context",
+        ":cert_management_daemon_headers",
+        ":cert_management_headers",
+        ":cert_management_internal_headers",
+        ":cert_management_operations",
+        ":cert_management_runtime_headers",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common/context:handler_headers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "trust_store_executor_test",
     srcs = ["context/trust_store/executor_test.cpp"],
     data = [

@@ -115,6 +115,8 @@ constexpr std::string_view kMemberResource = "member";
 constexpr std::string_view kTrustStoreResource = "store";
 constexpr std::string_view kSubjectInitial = "CN=cert-management-test,O=Eclipse";
 constexpr std::string_view kSubjectUpdated = "CN=cert-management-updated,O=Eclipse";
+/// An action code that no trust-store operation uses.
+constexpr common::OperationAction kUnassignedAction{0xC7U};
 
 std::vector<std::uint8_t> ReadTestVector(std::string_view relative_path)
 {
@@ -289,6 +291,23 @@ class TrustStoreManagementExecutorTest : public ::testing::Test
         return has_crl.has_value() && has_crl.value();
     }
 
+    // Adds certificate.pem to the trust store, so the member slot holds the issuer of the test CRL.
+    void AddCertificateAsMember()
+    {
+        const auto cert_node = RegisterCertificate(m_certificate);
+        ASSERT_NE(cert_node, 0U);
+        ASSERT_TRUE(AddMember(cert_node, /*with_crl=*/false).has_value());
+    }
+
+    Response ImportCrlForMember(score::crypto::FormatType format, const std::vector<std::uint8_t>& crl)
+    {
+        return Execute(cm_ops::TRUST_STORE_IMPORT_CRL_FOR_MEMBER,
+                       {static_cast<std::uint64_t>(m_store_node),
+                        static_cast<std::uint64_t>(m_member_node),
+                        static_cast<std::uint8_t>(format),
+                        AsSpan(crl)});
+    }
+
     std::filesystem::path m_dir;
     std::vector<std::uint8_t> m_certificate;
     std::vector<std::uint8_t> m_certificate_updated;
@@ -367,19 +386,148 @@ TEST_F(TrustStoreManagementExecutorTest, ImportCrlForMember_CrlIssuedByTheMember
     RecordProperty("TestType", "requirements-based");
     RecordProperty("DerivationTechnique", "requirements-analysis");
 
-    const auto cert_node = RegisterCertificate(m_certificate);
-    ASSERT_NE(cert_node, 0U);
-    ASSERT_TRUE(AddMember(cert_node, /*with_crl=*/false).has_value());
+    AddCertificateAsMember();
     ASSERT_FALSE(MemberHasCrl());
 
-    const auto response = Execute(cm_ops::TRUST_STORE_IMPORT_CRL_FOR_MEMBER,
-                                  {static_cast<std::uint64_t>(m_store_node),
-                                   static_cast<std::uint64_t>(m_member_node),
-                                   static_cast<std::uint8_t>(score::crypto::FormatType::kPem),
-                                   AsSpan(m_crl)});
+    const auto response = ImportCrlForMember(score::crypto::FormatType::kPem, m_crl);
 
     ASSERT_TRUE(response.has_value());
     EXPECT_TRUE(MemberHasCrl());
+}
+
+TEST_F(TrustStoreManagementExecutorTest, ImportCrlForMember_CrlNotIssuedByTheMember_IsRefused)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description",
+                   "Importing a CRL that the exclusive member's certificate did not issue is refused and nothing is "
+                   "stored.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    // The test CRL is issued by certificate.pem, not by the member's certificate.
+    const auto cert_node = RegisterCertificate(m_certificate_updated);
+    ASSERT_NE(cert_node, 0U);
+    ASSERT_TRUE(AddMember(cert_node, /*with_crl=*/false).has_value());
+
+    const auto response = ImportCrlForMember(score::crypto::FormatType::kPem, m_crl);
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error(), common::DaemonErrorCode::kInvalidArgument);
+    EXPECT_FALSE(MemberHasCrl());
+}
+
+TEST_F(TrustStoreManagementExecutorTest, ImportCrlForMember_RawFormat_IsInvalidArgument)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description", "A CRL whose encoding is neither DER nor PEM is refused and not stored.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    AddCertificateAsMember();
+
+    const auto response = ImportCrlForMember(score::crypto::FormatType::kRaw, m_crl);
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error(), common::DaemonErrorCode::kInvalidArgument);
+    EXPECT_FALSE(MemberHasCrl());
+}
+
+TEST_F(TrustStoreManagementExecutorTest, ImportCrlForMember_MalformedBytes_StoresNothing)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description", "CRL bytes that do not parse are refused and nothing is stored.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    AddCertificateAsMember();
+    const std::vector<std::uint8_t> garbage{0xD0U, 0xD1U, 0xD2U};
+
+    const auto response = ImportCrlForMember(score::crypto::FormatType::kPem, garbage);
+
+    EXPECT_FALSE(response.has_value());
+    EXPECT_FALSE(MemberHasCrl());
+}
+
+// ---------------------------------------------------------------------------
+// CRL deletion for a member
+// ---------------------------------------------------------------------------
+
+TEST_F(TrustStoreManagementExecutorTest, DeleteCrlForMember_RemovesTheStoredCrl)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description", "Deleting a member CRL clears the CRL of the exclusive member slot.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    AddCertificateAsMember();
+    ASSERT_TRUE(ImportCrlForMember(score::crypto::FormatType::kPem, m_crl).has_value());
+
+    const auto response =
+        Execute(cm_ops::TRUST_STORE_DELETE_CRL_FOR_MEMBER,
+                {static_cast<std::uint64_t>(m_store_node), static_cast<std::uint64_t>(m_member_node)});
+
+    ASSERT_TRUE(response.has_value());
+    EXPECT_FALSE(MemberHasCrl());
+}
+
+// ---------------------------------------------------------------------------
+// Request validation
+// ---------------------------------------------------------------------------
+
+TEST_F(TrustStoreManagementExecutorTest, UnassignedActionCode_IsUnsupportedOperation)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description", "An operation code outside the trust-store set is refused.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    const auto response = Execute(kUnassignedAction, {});
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error(), common::DaemonErrorCode::kUnsupportedOperation);
+}
+
+TEST_F(TrustStoreManagementExecutorTest, AddMember_MissingParameters_ReturnsInsufficientParameters)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description", "Membership addition without its parameters is refused before any resolution.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    const auto response = Execute(cm_ops::TRUST_STORE_ADD_CERT, {});
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error(), common::DaemonErrorCode::kInsufficientParameters);
+}
+
+TEST_F(TrustStoreManagementExecutorTest, RemoveMember_FingerprintOfWrongLength_ReturnsInvalidArgument)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description",
+                   "A removal fingerprint whose length is not the SHA-256 fingerprint length is refused.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    const std::vector<std::uint8_t> short_fingerprint(31U, 0U);
+
+    const auto response =
+        Execute(cm_ops::TRUST_STORE_REMOVE_CERT, {static_cast<std::uint64_t>(m_store_node), AsSpan(short_fingerprint)});
+
+    ASSERT_FALSE(response.has_value());
+    EXPECT_EQ(response.error(), common::DaemonErrorCode::kInvalidArgument);
+}
+
+TEST_F(TrustStoreManagementExecutorTest, EnableMember_UnknownTrustStoreNode_IsRejected)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__trust_stores");
+    RecordProperty("Description", "Enabling a member of a node that is not a trust store is refused.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    const auto response =
+        Execute(cm_ops::TRUST_STORE_ENABLE_CERT, {std::uint64_t{0U}, static_cast<std::uint64_t>(m_member_node)});
+
+    EXPECT_FALSE(response.has_value());
 }
 
 }  // namespace
