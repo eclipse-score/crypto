@@ -206,6 +206,20 @@ std::shared_ptr<provider::ProviderManager> MakeProviderManager(
     return manager;
 }
 
+/// Builds a provider manager with a hardware provider that supplies no path validator and a software provider that
+/// supplies one.
+std::shared_ptr<provider::ProviderManager> MakeHardwareAndSoftwareProviderManager(
+    const std::shared_ptr<openssl_ns::OpenSslCertParser>& parser)
+{
+    auto manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+    EXPECT_TRUE(manager->RegisterProvider(
+        "TOKEN", std::make_shared<VerificationProvider>(parser, nullptr), common::CryptoProviderType::HARDWARE));
+    auto software = std::make_shared<VerificationProvider>(parser, std::make_shared<ValidationLog>());
+    EXPECT_TRUE(manager->RegisterProvider("OPENSSL", std::move(software), common::CryptoProviderType::SOFTWARE));
+    EXPECT_TRUE(manager->Initialize());
+    return manager;
+}
+
 class CertVerificationFixture : public ::testing::Test
 {
   protected:
@@ -357,6 +371,12 @@ class CertVerificationFixture : public ::testing::Test
 
 TEST(CertVerificationContextFactoryTest, RefusesCreationWhenNoPathValidatorIsAvailable)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_validator");
+    RecordProperty("Description",
+                   "A verification context is not created when the selected provider supplies no path validator.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     ::tests::utility::ConfigureTestLogging();
     const auto parser = std::make_shared<openssl_ns::OpenSslCertParser>(common::ProviderId{0U});
     const auto manager = MakeProviderManager(parser, nullptr);
@@ -372,6 +392,12 @@ TEST(CertVerificationContextFactoryTest, RefusesCreationWhenNoPathValidatorIsAva
 
 TEST(CertVerificationContextFactoryTest, CreatesAHandlerWhenThePathValidatorIsAvailable)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_validator");
+    RecordProperty("Description",
+                   "A verification context is created when the selected provider supplies a path validator.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     ::tests::utility::ConfigureTestLogging();
     const auto parser = std::make_shared<openssl_ns::OpenSslCertParser>(common::ProviderId{0U});
     const auto manager = MakeProviderManager(parser, std::make_shared<ValidationLog>());
@@ -385,6 +411,76 @@ TEST(CertVerificationContextFactoryTest, CreatesAHandlerWhenThePathValidatorIsAv
     EXPECT_NE(created.value(), nullptr);
 }
 
+TEST(CertVerificationContextFactoryTest, FallsBackWhenThePreferredProviderHasNoPathValidator)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_validator");
+    RecordProperty("Description",
+                   "When the provider of the preferred type supplies no path validator, the validator of the fallback "
+                   "type is used.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    ::tests::utility::ConfigureTestLogging();
+    const auto parser = std::make_shared<openssl_ns::OpenSslCertParser>(common::ProviderId{0U});
+    const auto manager = MakeHardwareAndSoftwareProviderManager(parser);
+    const auto source = std::make_shared<const cert::SlotHandlerFactory>(manager);
+
+    cert::CertVerificationContextFactory factory{source, manager, nullptr};
+    common::ContextCreationRequest request{};
+    request.provider_type_preference =
+        common::ProviderTypePreference{common::CryptoProviderType::HARDWARE, common::CryptoProviderType::SOFTWARE};
+    const auto created = factory.Create(request);
+
+    ASSERT_TRUE(created.has_value());
+    EXPECT_NE(created.value(), nullptr);
+}
+
+TEST(CertVerificationContextFactoryTest, RefusesThePreferredProviderWithoutPathValidatorWhenNoFallbackIsGiven)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_validator");
+    RecordProperty("Description",
+                   "Without a fallback type, a preferred provider that supplies no path validator is refused, even "
+                   "when another provider supplies one.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    ::tests::utility::ConfigureTestLogging();
+    const auto parser = std::make_shared<openssl_ns::OpenSslCertParser>(common::ProviderId{0U});
+    const auto manager = MakeHardwareAndSoftwareProviderManager(parser);
+    const auto source = std::make_shared<const cert::SlotHandlerFactory>(manager);
+
+    cert::CertVerificationContextFactory factory{source, manager, nullptr};
+    common::ContextCreationRequest request{};
+    request.provider_type_preference =
+        common::ProviderTypePreference{common::CryptoProviderType::HARDWARE, std::nullopt};
+    const auto created = factory.Create(request);
+
+    ASSERT_FALSE(created.has_value());
+    EXPECT_EQ(created.error(), Error::kUnsupportedOperation);
+}
+
+TEST(CertVerificationContextFactoryTest, RefusesARequestedTypeThatNoProviderHas)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_validator");
+    RecordProperty("Description", "A requested provider type that no registered provider has is refused.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    ::tests::utility::ConfigureTestLogging();
+    const auto parser = std::make_shared<openssl_ns::OpenSslCertParser>(common::ProviderId{0U});
+    const auto manager = MakeProviderManager(parser, std::make_shared<ValidationLog>());
+    const auto source = std::make_shared<const cert::SlotHandlerFactory>(manager);
+
+    cert::CertVerificationContextFactory factory{source, manager, nullptr};
+    common::ContextCreationRequest request{};
+    request.provider_type_preference =
+        common::ProviderTypePreference{common::CryptoProviderType::HARDWARE, std::nullopt};
+    const auto created = factory.Create(request);
+
+    ASSERT_FALSE(created.has_value());
+    EXPECT_EQ(created.error(), Error::kProviderNotAvailable);
+}
+
 // ---------------------------------------------------------------------------
 // Executor
 // ---------------------------------------------------------------------------
@@ -393,6 +489,7 @@ class CertVerificationExecutorTest : public CertVerificationFixture
 {
 };
 
+// An unassigned action code and an operation of another actor are refused.
 TEST_F(CertVerificationExecutorTest, RefusesAnUnknownOperationAndAnotherActor)
 {
     auto session = MakeSession();
@@ -420,6 +517,17 @@ class CertVerificationSessionTest : public CertVerificationFixture
 
 TEST_F(CertVerificationSessionTest, BuildsTheRequestAndPassesVerdictsThrough)
 {
+    RecordProperty("PartiallyVerifies",
+                   "comp_req__crypto_cert_mgmt__verif_inputs, comp_req__crypto_cert_mgmt__verif_anchors, "
+                   "comp_req__crypto_cert_mgmt__verif_anchor_only, comp_req__crypto_cert_mgmt__verif_crls, "
+                   "comp_req__crypto_cert_mgmt__verif_verdict");
+    RecordProperty("Description",
+                   "The validator receives the leaf, chain and untrusted certificates, the explicit anchors and the "
+                   "enabled store members as anchors, a certificate that is also an anchor only as an anchor, and the "
+                   "CRLs of the inputs and the store members; its verdicts are returned unchanged.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     // Leaf, presented chain, additional certificates, explicit anchor, trust store, CRLs, and policies.
     auto session = MakeSession();
     ASSERT_TRUE(session->SetChain({m_leaf_node, m_updated_node}).has_value());
@@ -514,6 +622,67 @@ TEST_F(CertVerificationSessionTest, BuildsTheRequestAndPassesVerdictsThrough)
     EXPECT_EQ(packed.value().front(), 0xABU);
 }
 
+TEST_F(CertVerificationSessionTest, RefusesAVerificationWithoutALeaf)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_no_leaf");
+    RecordProperty("Description",
+                   "A verification without a certificate to verify is refused before the validator is called.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    auto session = MakeSession();
+    ASSERT_TRUE(session->SetTrustStore(m_trust_store_node).has_value());
+
+    const auto verdict = session->Verify();
+
+    ASSERT_FALSE(verdict.has_value());
+    EXPECT_EQ(verdict.error(), Error::kInvalidArgument);
+    EXPECT_TRUE(m_log->requests.empty());
+}
+
+TEST_F(CertVerificationSessionTest, RefusesAVerificationWithoutATrustAnchor)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_no_anchor");
+    RecordProperty("Description",
+                   "A verification with neither an explicit anchor nor a bound trust store is refused before the "
+                   "validator is called.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    auto session = MakeSession();
+    ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
+
+    const auto verdict = session->Verify();
+
+    ASSERT_FALSE(verdict.has_value());
+    EXPECT_EQ(verdict.error(), Error::kInvalidArgument);
+    EXPECT_TRUE(m_log->requests.empty());
+}
+
+TEST_F(CertVerificationSessionTest, PassesNoCrlsWhenNoRevocationSourceIsSelected)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_crls");
+    RecordProperty("Description",
+                   "Without a selected revocation source, no CRL is passed to the validator, although the store member "
+                   "holds one.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    auto session = MakeSession();
+    ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
+    ASSERT_TRUE(session->SetTrustStore(m_trust_store_node).has_value());
+    session->SetRevocationCheckPolicy(score::crypto::RevocationCheckPolicy::kNone);
+
+    path_provider::PathValidationResult valid;
+    valid.result = score::crypto::CertVerifyResult::kValid;
+    m_log->next = valid;
+    ASSERT_TRUE(session->Verify().has_value());
+
+    ASSERT_EQ(m_log->requests.size(), 1U);
+    EXPECT_TRUE(m_log->requests.front().crls.empty());
+}
+
+// Reset clears the inputs, so a verification after it is refused without reaching the validator.
 TEST_F(CertVerificationSessionTest, ResetClearsTheInputsAndReleasesTheTrustStore)
 {
     auto session = MakeSession();
@@ -529,6 +698,7 @@ TEST_F(CertVerificationSessionTest, ResetClearsTheInputsAndReleasesTheTrustStore
     EXPECT_TRUE(m_log->requests.empty());
 }
 
+// Destroying the session releases its trust-store reference, so the store's cache is no longer kept warm.
 TEST_F(CertVerificationSessionTest, DestroyingTheSessionReleasesItsTrustStoreReference)
 {
     // While the session holds its reference, the store's cache is warm: a rotated member certificate is not
@@ -581,6 +751,7 @@ class CertVerificationContextHandlerTest : public CertVerificationFixture
 {
 };
 
+// The handler refuses operations before initialization and a second initialization, and keeps its identity on reset.
 TEST_F(CertVerificationContextHandlerTest, InitializesOnceAndResetKeepsTheIdentity)
 {
     const auto handler = std::make_shared<cert::CertVerificationContextHandler>(

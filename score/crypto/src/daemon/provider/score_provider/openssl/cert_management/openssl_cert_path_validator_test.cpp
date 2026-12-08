@@ -95,6 +95,13 @@ PathValidationRequest BasicRequest(const BasicPair& pair)
 
 TEST(OpenSslCertPathValidatorTest, ValidBasicChainValidatesToValid)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_path, comp_req__crypto__cert_verified_chain");
+    RecordProperty("Description",
+                   "A leaf issued by a trust anchor validates to kValid, and the verified chain is returned leaf "
+                   "first.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto leaf = ParseVector(parser, "basic/certificate_leaf.pem");
     const auto root = ParseVector(parser, "basic/certificate.pem");
@@ -118,6 +125,7 @@ TEST(OpenSslCertPathValidatorTest, ValidBasicChainValidatesToValid)
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }
 
+// A request without a leaf is an invalid argument.
 TEST(OpenSslCertPathValidatorTest, NullLeafIsAnInvalidArgument)
 {
     OpenSslCertPathValidator validator;
@@ -129,6 +137,13 @@ TEST(OpenSslCertPathValidatorTest, NullLeafIsAnInvalidArgument)
 
 TEST(OpenSslCertPathValidatorTest, NoTrustAnchorsGivesNoRootFound)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_result");
+    RecordProperty("Description",
+                   "A certificate without a reachable trust anchor is reported as the kNoRootFound result, not as an "
+                   "error.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -203,6 +218,12 @@ TEST(OpenSslCertPathValidatorTest, DefiniteVerdictIsReportedDespiteSkippedAnchor
 
 TEST(OpenSslCertPathValidatorTest, RevokedLeafIsReportedAsRevokedWithCrlSelected)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revoked");
+    RecordProperty("Description",
+                   "A leaf listed in its issuer's CRL is reported as kRevoked, and the CRL is reported as selected.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -224,6 +245,11 @@ TEST(OpenSslCertPathValidatorTest, RevokedLeafIsReportedAsRevokedWithCrlSelected
 
 TEST(OpenSslCertPathValidatorTest, RevocationIsNotClearedUnderBestEffort)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revoked");
+    RecordProperty("Description", "A revoked leaf is reported as kRevoked under best-effort coverage as well.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -245,6 +271,13 @@ TEST(OpenSslCertPathValidatorTest, RevocationIsNotClearedUnderBestEffort)
 // selection skips it and the leaf has no CRL evidence.
 TEST(OpenSslCertPathValidatorTest, TamperedCrlIsNotAppliedAndFailsClosed)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_fail_closed");
+    RecordProperty("Description",
+                   "A CRL whose signature does not verify is not used as evidence, so fail-closed coverage reports "
+                   "kRevocationStatusUnavailable.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -269,6 +302,13 @@ TEST(OpenSslCertPathValidatorTest, TamperedCrlIsNotAppliedAndFailsClosed)
 
 TEST(OpenSslCertPathValidatorTest, TamperedCrlIsIgnoredUnderBestEffort)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_best_effort");
+    RecordProperty("Description",
+                   "A CRL whose signature does not verify is not used as evidence, and best-effort coverage does not "
+                   "fail the verification for that.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -292,6 +332,7 @@ TEST(OpenSslCertPathValidatorTest, TamperedCrlIsIgnoredUnderBestEffort)
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }
 
+// OCSP-based revocation policies are refused as an unsupported operation.
 TEST(OpenSslCertPathValidatorTest, OcspPoliciesAreUnsupported)
 {
     OpenSslCertParser parser{ProviderId{1U}};
@@ -314,6 +355,12 @@ TEST(OpenSslCertPathValidatorTest, OcspPoliciesAreUnsupported)
 // No CRL means the leaf's revocation status is unknown, which fail-closed reports as unavailable.
 TEST(OpenSslCertPathValidatorTest, MissingCrlIsUnavailableUnderFailClosed)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_fail_closed");
+    RecordProperty("Description",
+                   "Without a CRL for the leaf, fail-closed coverage reports kRevocationStatusUnavailable.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -333,6 +380,11 @@ TEST(OpenSslCertPathValidatorTest, MissingCrlIsUnavailableUnderFailClosed)
 
 TEST(OpenSslCertPathValidatorTest, MissingCrlIsIgnoredUnderBestEffort)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_best_effort");
+    RecordProperty("Description", "Without a CRL for the leaf, best-effort coverage reports kValid.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -354,6 +406,13 @@ TEST(OpenSslCertPathValidatorTest, MissingCrlIsIgnoredUnderBestEffort)
 // With the leaf as the only anchor, its issuer is absent from the store, so the chain is incomplete.
 TEST(OpenSslCertPathValidatorTest, LeafAsOnlyAnchorGivesChainIncomplete)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_root_required");
+    RecordProperty("Description",
+                   "Under kRootRequired, a path that ends at a trust anchor that is not a self-signed root is not "
+                   "accepted.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     OpenSslCertParser parser{ProviderId{1U}};
     const auto pair = LoadBasicPair(parser);
     ASSERT_NE(pair.leaf, nullptr);
@@ -367,4 +426,90 @@ TEST(OpenSslCertPathValidatorTest, LeafAsOnlyAnchorGivesChainIncomplete)
     ASSERT_TRUE(outcome.has_value());
     EXPECT_EQ(outcome->result, CertVerifyResult::kChainIncomplete);
     EXPECT_TRUE(outcome->chain.empty());
+}
+
+TEST(OpenSslCertPathValidatorTest, LeafAsOnlyAnchorValidatesWhenThePathMayEndAtAnAnchor)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_anchor_terminated");
+    RecordProperty("Description",
+                   "Under kTrustStoreTerminated, a path that ends at the first trust anchor reached is accepted, even "
+                   "when that anchor is not a self-signed root.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto pair = LoadBasicPair(parser);
+    ASSERT_NE(pair.leaf, nullptr);
+
+    PathValidationRequest request = BasicRequest(pair);
+    request.trust_anchors = {pair.leaf};
+    request.chain_termination = score::crypto::ChainTerminationPolicy::kTrustStoreTerminated;
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    ASSERT_EQ(outcome->chain.size(), 1U);
+    EXPECT_EQ(outcome->chain[0], pair.leaf);
+}
+
+TEST(OpenSslCertPathValidatorTest, VerdictFollowsTheRequestedVerificationTime)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_time");
+    RecordProperty("Description",
+                   "The same chain is reported as kNotYetValid before, kValid within, and kExpired after the validity "
+                   "of its certificates at the requested verification time.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto pair = LoadBasicPair(parser);
+    ASSERT_NE(pair.leaf, nullptr);
+    ASSERT_NE(pair.root, nullptr);
+    OpenSslCertPathValidator validator;
+
+    // Before both certificates are valid.
+    PathValidationRequest before = BasicRequest(pair);
+    before.verification_time_epoch_s = std::min(pair.leaf->GetNotBefore(), pair.root->GetNotBefore()) - 1;
+    const auto not_yet_valid = validator.Validate(before);
+    ASSERT_TRUE(not_yet_valid.has_value());
+    EXPECT_EQ(not_yet_valid->result, CertVerifyResult::kNotYetValid);
+
+    const auto valid = validator.Validate(BasicRequest(pair));
+    ASSERT_TRUE(valid.has_value());
+    EXPECT_EQ(valid->result, CertVerifyResult::kValid);
+
+    // After both certificates have expired.
+    PathValidationRequest after = BasicRequest(pair);
+    after.verification_time_epoch_s = std::max(pair.leaf->GetNotAfter(), pair.root->GetNotAfter()) + 1;
+    const auto expired = validator.Validate(after);
+    ASSERT_TRUE(expired.has_value());
+    EXPECT_EQ(expired->result, CertVerifyResult::kExpired);
+}
+
+TEST(OpenSslCertPathValidatorTest, CrlIsNotConsultedWithoutARevocationSource)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revocation_sources");
+    RecordProperty("Description",
+                   "Without a selected revocation source, a CRL that revokes the leaf is not consulted and the leaf is "
+                   "reported as kValid.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto pair = LoadBasicPair(parser);
+    ASSERT_NE(pair.leaf, nullptr);
+    ASSERT_NE(pair.root, nullptr);
+
+    PathValidationRequest request = BasicRequest(pair);
+    request.revocation_check = RevocationCheckPolicy::kNone;
+    request.crls = {MakeDerCrl(ReadVectorBytes("basic/certificate.crl.der"))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }
