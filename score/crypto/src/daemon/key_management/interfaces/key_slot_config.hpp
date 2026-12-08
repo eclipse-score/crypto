@@ -14,9 +14,9 @@
 #ifndef SCORE_CRYPTO_SRC_DAEMON_KEY_MANAGEMENT_INTERFACES_KEY_SLOT_CONFIG_HPP
 #define SCORE_CRYPTO_SRC_DAEMON_KEY_MANAGEMENT_INTERFACES_KEY_SLOT_CONFIG_HPP
 
-#include "score/crypto/src/api/types/common.hpp"
-#include "score/crypto/src/api/types/key.hpp"
 #include "score/crypto/src/daemon/common/types.hpp"
+#include "score/crypto/types/common.hpp"
+#include "score/crypto/types/key.hpp"
 
 #include <cstdint>
 #include <string>
@@ -166,8 +166,9 @@ struct KeySlotConfig
     std::vector<common::ProviderName> provider_names;
 
     /// @brief Runtime: Ordered numeric provider IDs. [0] is the primary (sole writer).
-    ///        Populated by SlotRegistry::ResolveProviderIds() after ProviderManager
-    ///        initialization. Subsequent entries are read-only consumers.
+    ///        Populated by SlotRegistry::ResolveProviderIds() from the providers
+    ///        registered with ProviderManager, whether or not they initialized.
+    ///        Subsequent entries are read-only consumers.
     std::vector<common::ProviderId> provider_ids;
 
     /// @brief Permitted crypto operations for keys loaded from this slot.

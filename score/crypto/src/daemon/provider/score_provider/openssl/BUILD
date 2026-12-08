@@ -80,8 +80,8 @@ cc_library(
     }),
     visibility = ["//score/crypto/src/daemon/provider:__subpackages__"],
     deps = [
-        "//score/crypto/src/api/types:certificate_types",
-        "//third_party/openssl:openssl_shared",
+        "//score/crypto/types:certificate_types",
+        "@score_openssl//:openssl",
     ],
 )
 
@@ -90,7 +90,9 @@ cc_library(
     srcs = ["cert_management/openssl_cert_parser.cpp"],
     implementation_deps = [
         ":openssl_cert_utils",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
+        ":openssl_detail_headers",
+        "//score/crypto/src/daemon/common:algorithm_catalog",
     ],
     target_compatible_with = select({
         "//score/crypto/src/backend:openssl_backend_active": [],
@@ -117,7 +119,7 @@ cc_test(
         ":openssl_cert_management_headers",
         ":openssl_cert_parser_library",
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
     ],
 )
@@ -126,7 +128,7 @@ cc_test(
 cc_library(
     name = "openssl_detail_headers",
     hdrs = ["detail/openssl_algorithm_info.hpp"],
-    implementation_deps = ["//third_party/openssl:openssl_shared"],
+    implementation_deps = ["@score_openssl//:openssl"],
     target_compatible_with = select({
         "//score/crypto/src/backend:openssl_backend_active": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -153,7 +155,6 @@ cc_library(
         "operations/verify/openssl_rsa_pss_verify_handler.hpp",
         "provider_openssl.hpp",
     ],
-    includes = ["."],
     target_compatible_with = select({
         "//score/crypto/src/backend:openssl_backend_active": [],
         "//conditions:default": ["@platforms//:incompatible"],
@@ -162,6 +163,7 @@ cc_library(
     deps = [
         ":openssl_cert_management_headers",
         ":openssl_key_management_headers",
+        "//score/crypto/src/daemon/common/context:context_mode",
         "//score/crypto/src/daemon/common:algorithm_catalog",
         "//score/crypto/src/daemon/key_management:key_management_headers",
         "//score/crypto/src/daemon/provider/executors:key_mgmt_executor",
@@ -205,9 +207,8 @@ cc_library(
         "provider_openssl.cpp",
     ],
     implementation_deps = [
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
     ],
-    includes = ["."],
     linkstatic = True,
     target_compatible_with = select({
         "//score/crypto/src/backend:openssl_backend_active": [],
@@ -245,7 +246,7 @@ cc_test(
         ":provider_openssl_library",
         "//score/crypto/src/daemon/common:algorithm_catalog",
         "//score/crypto/src/daemon/common:algorithm_info",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
     ],
 )
@@ -303,14 +304,15 @@ cc_test(
     }),
     deps = [
         ":provider_openssl_library",
-        "//score/crypto/src/api/common:crypto_common",
-        "//score/crypto/src/api/types",
+        "//score/crypto/common:crypto_common",
+        "//score/crypto/types",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/config",
         "//score/crypto/src/daemon/data_manager",
         "//score/crypto/src/daemon/key_management",
         "//score/crypto/src/daemon/key_management:key_management_headers",
         "//score/crypto/src/daemon/provider/executors:key_mgmt_executor",
+        "//score/crypto/src/daemon/provider:provider_manager",
         "@googletest//:gtest_main",
     ],
 )
