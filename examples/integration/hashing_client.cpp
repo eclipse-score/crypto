@@ -11,11 +11,11 @@
  * SPDX-License-Identifier: Apache-2.0
  ********************************************************************************/
 
-#include "score/crypto/src/api/config/hash_context_config.hpp"
-#include "score/crypto/src/api/contexts/i_hash_context.hpp"
-#include "score/crypto/src/api/crypto_stack_factory.hpp"
-#include "score/crypto/src/api/i_crypto_context.hpp"
-#include "score/crypto/src/api/i_crypto_stack.hpp"
+#include "score/crypto/config/hash_context_config.hpp"
+#include "score/crypto/contexts/i_hash_context.hpp"
+#include "score/crypto/crypto_stack_factory.hpp"
+#include "score/crypto/i_crypto_context.hpp"
+#include "score/crypto/i_crypto_stack.hpp"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,6 @@
 namespace
 {
 
-constexpr std::string_view kDefaultEndpoint{"unix:///tmp/crypto_daemon.sock"};
 constexpr std::string_view kMessage{"Hello, World!"};
 constexpr std::array<std::uint8_t, 32U> kExpectedDigest{
     0xdfU, 0xfdU, 0x60U, 0x21U, 0xbbU, 0x2bU, 0xd5U, 0xb0U, 0xafU, 0x67U, 0x62U, 0x90U, 0x80U, 0x9eU, 0xc3U, 0xa5U,
@@ -35,14 +34,9 @@ constexpr std::array<std::uint8_t, 32U> kExpectedDigest{
 
 }  // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    const std::string_view endpoint = argc > 1 ? std::string_view{argv[1]} : kDefaultEndpoint;
-
-    score::crypto::CryptoStackConfig stack_config;
-    stack_config.SetConnectionEndpoint(endpoint);
-
-    auto stack_result = score::crypto::CreateCryptoStack(stack_config);
+    auto stack_result = score::crypto::CreateCryptoStack();
     if (!stack_result.has_value())
     {
         std::cerr << "Failed to connect to the crypto daemon\n";

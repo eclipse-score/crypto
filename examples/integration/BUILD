@@ -12,14 +12,15 @@
 # *******************************************************************************
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 cc_binary(
     name = "hashing_client",
     srcs = ["hashing_client.cpp"],
     deps = [
-        "@score_crypto//score/crypto/src/api:crypto_stack",
-        "@score_crypto//score/crypto/src/api/config:context_configs",
-        "@score_crypto//score/crypto/src/api/contexts:crypto_contexts",
+        "@score_crypto//score/crypto:crypto_stack",
+        "@score_crypto//score/crypto/config:context_configs",
+        "@score_crypto//score/crypto/contexts:crypto_contexts",
     ],
 )
 
@@ -27,11 +28,12 @@ sh_test(
     name = "hashing_smoke_test",
     srcs = ["run_hashing_smoke_test.sh"],
     args = [
-        "$(rootpath @score_crypto//score/crypto/src/daemon:crypto_daemon)",
-        "$(rootpath :hashing_client)",
+        "$(rlocationpath @score_crypto//score/crypto/src/daemon:crypto_daemon)",
+        "$(rlocationpath :hashing_client)",
     ],
     data = [
         ":hashing_client",
+        "@bazel_tools//tools/bash/runfiles",
         "@score_crypto//score/crypto/src/daemon:crypto_daemon",
     ],
     tags = ["exclusive"],

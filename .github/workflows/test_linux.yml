@@ -32,16 +32,16 @@ jobs:
         include:
           - name: Linux x86_64, default backend
             bazel-target: "test //score/... --config=x86_64-linux"
-            upload-name: "score_security_crypto linux x86_64 test results"
+            upload-name: "score_crypto linux x86_64 test results"
           - name: Linux aarch64, default backend
             bazel-target: "build //score/... --config=aarch64-linux"
             upload-name: "NO UPLOAD OF TEST RESULTS CONFIGURED"
-          - name: Linux x86_64, pkcs11 provider
+          - name: Linux x86_64, PKCS11 provider
             bazel-target: "test //score/... --config=x86_64-linux --//score/crypto/src/backend:score_crypto_score_backend_enabled=False"
-            upload-name: "score_security_crypto linux x86_64 PKCS11 backend test results"
-          - name: Linux x86_64, openssl provider
+            upload-name: "score_crypto linux x86_64 PKCS11 provider test results"
+          - name: Linux x86_64, OpenSSL provider
             bazel-target: "test //score/... --config=x86_64-linux --//score/crypto/src/backend:score_crypto_pkcs11_backend_enabled=False"
-            upload-name: "score_security_crypto linux x86_64 OpenSSL backend test results"
+            upload-name: "score_crypto linux x86_64 OpenSSL provider test results"
     uses: eclipse-score/cicd-workflows/.github/workflows/tests.yml@ace627933d0924894a3d066254f25d099732612e
     with:
       bazel-target: ${{ matrix.bazel-target }}
@@ -57,13 +57,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: OpenSSL runtime
+          - name: OpenSSL provider runtime
             bazel-command: test
             backend-config: openssl-only
-          - name: PKCS11 build
+          - name: PKCS11 provider build
             bazel-command: build
             backend-config: pkcs11-only
-          - name: All backends build
+          - name: All providers build
             bazel-command: build
             backend-config: all-backends
     defaults:
