@@ -33,8 +33,8 @@ sh_test(
     ],
     data = [
         ":hashing_client",
-        "@bazel_tools//tools/bash/runfiles",
         "@score_crypto//score/crypto/src/daemon:crypto_daemon",
     ],
     tags = ["exclusive"],
+    deps = ["@rules_shell//shell/runfiles"],
 )

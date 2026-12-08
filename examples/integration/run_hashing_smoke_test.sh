@@ -20,14 +20,21 @@ readonly client_log="${TEST_UNDECLARED_OUTPUTS_DIR:-${TEST_TMPDIR}}/hashing_clie
 # Use Bazel's runfiles library so this test works with both directory- and
 # manifest-based runfiles layouts.
 # --- begin runfiles.bash initialization v3 ---
+set -uo pipefail
+set +e
+f=bazel_tools/tools/bash/runfiles/runfiles.bash
 # shellcheck disable=SC1090
-if [[ ! -d "${RUNFILES_DIR:-/dev/null}" && ! -f "${RUNFILES_MANIFEST_FILE:-/dev/null}" ]]; then
-    source "${0}.runfiles/bazel_tools/tools/bash/runfiles/runfiles.bash" 2>/dev/null ||
-        source "$(grep -sm1 '^bazel_tools/tools/bash/runfiles/runfiles.bash ' "${0}.runfiles_manifest" | cut -d ' ' -f 2-)" 2>/dev/null ||
-        source "$(grep -sm1 '^bazel_tools/tools/bash/runfiles/runfiles.bash ' "${RUNFILES_MANIFEST_FILE:-/dev/null}" | cut -d ' ' -f 2-)" 2>/dev/null ||
-        { printf 'ERROR: cannot find Bazel runfiles library.\n' >&2; exit 1; }
-fi
+source "${RUNFILES_DIR:-/dev/null}/${f}" 2>/dev/null ||
+    source "$(grep -sm1 "^${f} " "${RUNFILES_MANIFEST_FILE:-/dev/null}" | cut -f2- -d ' ')" 2>/dev/null ||
+    source "${0}.runfiles/${f}" 2>/dev/null ||
+    source "$(grep -sm1 "^${f} " "${0}.runfiles_manifest" | cut -f2- -d ' ')" 2>/dev/null ||
+    source "$(grep -sm1 "^${f} " "${0}.exe.runfiles_manifest" | cut -f2- -d ' ')" 2>/dev/null ||
+    { printf 'ERROR: cannot find %s\n' "${f}" >&2; exit 1; }
+f=
+set -e
 # --- end runfiles.bash initialization v3 ---
+
+runfiles_export_envvars
 
 daemon_binary="$(rlocation "$1")"
 readonly daemon_binary
