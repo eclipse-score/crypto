@@ -48,7 +48,7 @@ cc_binary(
         "//conditions:default": [],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
         "@googletest//:gtest",
     ],
@@ -69,7 +69,7 @@ cc_binary(
         "//conditions:default": [],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
         "@googletest//:gtest",
     ],
@@ -80,7 +80,7 @@ cc_binary(
     srcs = ["hash_performance_test.cpp"],
     data = ["//score/tests/test_vectors/hash:hash_test_vectors"],
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
         "@googletest//:gtest",
     ],
@@ -100,7 +100,7 @@ cc_binary(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
         "@googletest//:gtest",
     ],
@@ -119,7 +119,7 @@ cc_binary(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
         "@googletest//:gtest",
     ],
@@ -137,7 +137,7 @@ cc_binary(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
         "@googletest//:gtest",
         "@score_baselibs//score/serialization/strategies:hex_string_to_bytes",
@@ -157,7 +157,7 @@ cc_binary(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
         "@googletest//:gtest",
     ],
@@ -174,8 +174,28 @@ cc_binary(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_binary(
+    name = "score_api_key_slot_info_test",
+    srcs = ["score_api_key_slot_info_test.cpp"],
+    data = [
+        "//score/tests/test_vectors/config:integration_test_config",
+    ],
+    defines = select({
+        "//score/crypto/src/backend:pkcs11_backend_enabled": ["SCORE_CRYPTO_HARDWARE_BACKEND_ENABLED=1"],
+        "//conditions:default": [],
+    }),
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//score/crypto:crypto_stack",
         "@googletest//:gtest",
     ],
 )
@@ -194,7 +214,7 @@ cc_binary(
         "//conditions:default": [],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "@googletest//:gtest",
     ],
 )
@@ -214,7 +234,7 @@ cc_binary(
         "//conditions:default": [],
     }),
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "//score/tests/utility",
     ],
 )
@@ -240,6 +260,7 @@ integration_test(
             ":score_api_ecdsa_test",
             ":score_api_signature_test",
             ":score_api_key_import_export_test",
+            ":score_api_key_slot_info_test",
         ],
         "//conditions:default": [],
     }),
