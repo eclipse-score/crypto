@@ -253,8 +253,10 @@ class ICryptoContext
 
     /// @brief Obtains a typed trust-store object for the given resource.
     /// @param id CryptoResourceId whose type must be kCertificateTrustStore
-    /// @return ITrustStoreObject holding a point-in-time snapshot of the store's members
-    /// @note The snapshot is taken at call time and is not refreshed as membership changes.
+    /// @return ITrustStoreObject holding a snapshot of the store's members
+    /// @note The returned object is a snapshot read member by member; see ITrustStoreObject.
+    /// @note The member identities are returned in one daemon response, which is limited by the transport frame size.
+    /// For a trust store with more members than that response can carry, the call fails with kInsufficientBufferSize.
     virtual score::Result<std::unique_ptr<ITrustStoreObject>> GetTrustStoreObject(const CryptoResourceId& id) = 0;
 
     // FUTURE: Uncomment when the corresponding object interface is available.

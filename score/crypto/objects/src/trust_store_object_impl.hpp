@@ -28,7 +28,7 @@ namespace score
 namespace crypto
 {
 
-/// @brief Concrete ITrustStoreObject holding a point-in-time member snapshot.
+/// @brief Concrete ITrustStoreObject holding a member snapshot.
 ///
 /// Constructed by ICryptoContext::GetTrustStoreObject() from a member-list response followed by one member-detail
 /// response per listed member. Immutable after construction; no IPC is sent on destruction.

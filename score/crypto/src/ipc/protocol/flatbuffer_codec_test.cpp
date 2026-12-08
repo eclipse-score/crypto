@@ -23,6 +23,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -182,6 +183,38 @@ TEST(FlatBufferCodecTest, RejectsOversizedResponseDuringSerialization)
     const auto serialized = codec.SerializeResponse(response);
     ASSERT_FALSE(serialized.has_value());
     EXPECT_EQ(serialized.error(), score::crypto::CryptoErrorCode::kInsufficientBufferSize);
+}
+
+// Finds and records how many uint64 parameters one response frame carries; one more is refused.
+TEST(FlatBufferCodecTest, Uint64ParameterCountIsBoundedByTheFrame)
+{
+    protocol::ControlResponse response{};
+    response.request_id = 7U;
+    response.operations.push_back(protocol::SingleOperationResponse{
+        protocol::OperationIdentifier{1U, 2U}, protocol::OPERATION_RESULT_SUCCESS, {}});
+    auto& parameters = response.operations.front().parameters;
+
+    // Each parameter takes more than eight bytes on the wire, so the loop ends before this bound.
+    constexpr std::size_t kParameterBound = protocol_config::kMaxSerializedBytes / sizeof(std::uint64_t);
+    std::size_t fitting_count = 0U;
+    std::optional<score::crypto::CryptoErrorCode> refusal{};
+    for (std::size_t count = 1U; count <= kParameterBound; ++count)
+    {
+        // Non-zero values, so that no field is omitted as a default.
+        parameters.push_back(static_cast<std::uint64_t>(0x0100000000000000ULL + count));
+        const auto serialized = codec.SerializeResponse(response);
+        if (!serialized.has_value())
+        {
+            refusal = serialized.error();
+            break;
+        }
+        fitting_count = count;
+    }
+
+    RecordProperty("MaxUint64ParametersPerResponse", static_cast<int>(fitting_count));
+    ASSERT_GT(fitting_count, 0U);
+    ASSERT_TRUE(refusal.has_value());
+    EXPECT_EQ(refusal.value(), score::crypto::CryptoErrorCode::kInsufficientBufferSize);
 }
 
 TEST(FlatBufferCodecTest, EnvelopeOperationIdentifierInRequestPassesThroughCodec)

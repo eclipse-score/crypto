@@ -173,7 +173,7 @@ enum class MemberKind : uint8_t
     kConditionalExternal = 2U  ///< External slot; disabled after unexpected content change.
 };
 
-/// @brief Effective availability state of a trust-store member at snapshot time.
+/// @brief Effective availability state of a trust-store member when it was read.
 ///
 /// Only kEnabled members are used as trust anchors. Every other status makes the
 /// member unavailable; kDisabled is administrative, while conditional-external

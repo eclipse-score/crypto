@@ -30,8 +30,14 @@ namespace crypto
 
 /// @brief Read-only typed view of a named trust store.
 ///
-/// Provides a point-in-time snapshot of trust store membership: which certificates
-/// are present, their membership kind, and their enabled/disabled state.
+/// Provides a snapshot of trust store membership: which certificates are present,
+/// their membership kind, and their enabled/disabled state.
+///
+/// The members are read one at a time, and each entry reflects the store when that
+/// member was read. A membership or state change made while the object is obtained
+/// can therefore appear in some entries and not in others, so the entries together
+/// need not match any single state of the store. The object is not refreshed after
+/// it is obtained.
 ///
 /// Mutations (add, remove, enable, disable, import CRL) are performed via
 /// ITrustStoreManagementContext — not through this object.
@@ -49,7 +55,7 @@ class ITrustStoreObject : public ICryptoObject
     ITrustStoreObject(ITrustStoreObject&&) = default;
     ITrustStoreObject& operator=(ITrustStoreObject&&) = default;
 
-    /// @brief Returns the point-in-time snapshot of all occupied trust store members.
+    /// @brief Returns the snapshot of all occupied trust store members.
     ///
     /// Each entry corresponds to a certificate slot that currently holds a certificate.
     /// Empty slots (not yet populated) are omitted. This snapshot is optional for
