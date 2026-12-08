@@ -156,7 +156,7 @@ cc_library(
         "//score/crypto/types:certificate_types",
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
         "//score/crypto/src/daemon/common",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
     ],
 )
 
@@ -167,7 +167,7 @@ cc_library(
     implementation_deps = [
         ":openssl_cert_path_validator_detail",
         "@score_baselibs//score/mw/log",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
     ],
     target_compatible_with = select({
         "//score/crypto/src/backend:openssl_backend_active": [],
@@ -214,7 +214,7 @@ cc_test(
         ":openssl_cert_path_validator_detail",
         "//score/crypto/types:certificate_types",
         "//score/crypto/src/daemon/common",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
     ],
 )
@@ -228,7 +228,7 @@ cc_test(
     }),
     deps = [
         ":openssl_cert_path_validator_detail",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
     ],
 )
@@ -245,7 +245,7 @@ cc_test(
         ":openssl_cert_parser_library",
         ":openssl_cert_path_validator_detail",
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
-        "//third_party/openssl:openssl_shared",
+        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
     ],
 )

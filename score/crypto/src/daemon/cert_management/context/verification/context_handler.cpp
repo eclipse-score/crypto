@@ -46,7 +46,6 @@ score::crypto::Expected<std::monostate, common::DaemonErrorCode> CertVerificatio
     }
 
     CertExecutionContext ctx;
-    ctx.provider_id = init_params.provider_id;
     ctx.client_id = init_params.client_id;
     ctx.context_node_id = init_params.context_node_id;
     m_session = std::make_unique<CertVerificationSession>(ctx, m_services);

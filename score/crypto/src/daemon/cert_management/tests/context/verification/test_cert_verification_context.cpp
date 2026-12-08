@@ -282,8 +282,11 @@ class CertVerificationFixture : public ::testing::Test
             m_parser->ValidateCrl(crl, m_root_bytes.data(), m_root_bytes.size(), FormatType::kPem);
         ASSERT_TRUE(crl_metadata.has_value());
         crl.metadata = crl_metadata.value();
+        cert::CertificateRevision root_revision{};
+        ASSERT_TRUE(m_slot_manager->LoadCertificate(m_member_slot, kClient, &root_revision).has_value());
         ASSERT_TRUE(
-            m_trust_store_manager->StoreCrlForMember(m_trust_store_handle, m_member_slot, crl, kClient).has_value());
+            m_trust_store_manager->StoreCrlForMember(m_trust_store_handle, m_member_slot, crl, root_revision, kClient)
+                .has_value());
 
         const auto trust_store_node = m_service->ResolveTrustStoreNode(std::string{kStoreName}, kClient);
         ASSERT_TRUE(trust_store_node.has_value());
