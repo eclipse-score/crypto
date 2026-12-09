@@ -101,11 +101,11 @@ X509Ptr ParseSingleCertificate(const std::uint8_t* bytes, std::size_t size, scor
 // SubjectPublicKeyInfo DER of the certificate's public key; empty when it cannot be encoded.
 std::vector<std::uint8_t> EncodePublicKeyInfo(X509* certificate)
 {
-    EVP_PKEY* key = X509_get0_pubkey(certificate);
+    X509_PUBKEY* key = X509_get_X509_PUBKEY(certificate);
     if (key == nullptr)
         return {};
     unsigned char* der = nullptr;
-    const int length = i2d_PUBKEY(key, &der);
+    const int length = i2d_X509_PUBKEY(key, &der);
     if (length <= 0 || der == nullptr)
     {
         OPENSSL_free(der);
@@ -225,9 +225,11 @@ score::crypto::Expected<CertObject::Sptr, Error> BuildObject(X509* certificate,
         BASIC_CONSTRAINTS_free(constraints);
     }
 
-    // The public key is metadata about the certificate, not part of parsing it: when it cannot be encoded or named, the
-    // certificate is still parsed and the field is left empty.
+    // The SPKI is required at parse time; if it cannot be encoded, reject the certificate.
+    // The algorithm name is optional and left empty when the catalog does not name the key algorithm.
     metadata.public_key_der = EncodePublicKeyInfo(certificate);
+    if (metadata.public_key_der.empty())
+        return score::crypto::make_unexpected(Error::kCertificateParsingFailed);
     metadata.public_key_algorithm = PublicKeyAlgorithmName(certificate);
 
     return std::make_shared<CertObject>(std::move(metadata), std::vector<std::uint8_t>{bytes, bytes + size}, format);
