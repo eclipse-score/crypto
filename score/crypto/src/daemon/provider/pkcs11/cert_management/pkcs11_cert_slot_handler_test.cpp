@@ -13,7 +13,6 @@
 
 #include "score/crypto/src/daemon/provider/pkcs11/cert_management/pkcs11_cert_slot_handler.hpp"
 
-#include "score/crypto/src/api/types/certificate.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_object.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_slot_config.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_types.hpp"
@@ -24,7 +23,8 @@
 #include "score/crypto/src/daemon/provider/pkcs11/pkcs11_module.hpp"
 #include "score/crypto/src/daemon/provider/pkcs11/pkcs11_provider.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/cert_management/openssl_cert_parser.hpp"
-#include "score/crypto/tests/softhsm/softhsm_test_fixture.hpp"
+#include "score/crypto/tests/pkcs11/pkcs11_test_fixture.hpp"
+#include "score/crypto/types/certificate.hpp"
 #include "score/tests/utility/test_utility.hpp"
 
 #include <gtest/gtest.h>
@@ -60,8 +60,6 @@ constexpr char kCrlDerPath[] = "score/tests/test_vectors/certificate/basic/certi
 constexpr char kLabel[] = "score-cert-slot-test";
 constexpr char kObjectIdHex[] = "0a0b0c0d";
 constexpr std::uint8_t kObjectIdBytes[] = {0x0a, 0x0b, 0x0c, 0x0d};
-constexpr char kUserPin[] = "1234";
-constexpr char kTokenLabel[] = "Test Token";
 
 std::vector<std::uint8_t> ReadBytes(const std::filesystem::path& path)
 {
@@ -83,12 +81,12 @@ bool SameFingerprint(const cert::CertObject& first, const cert::CertObject& seco
     return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) == 0;
 }
 
-class Pkcs11CertSlotHandlerTest : public tests::softhsm::SofthsmTestFixture
+class Pkcs11CertSlotHandlerTest : public tests::pkcs11::Pkcs11TestFixture
 {
   protected:
     void SetUp() override
     {
-        ASSERT_NO_FATAL_FAILURE(tests::softhsm::SofthsmTestFixture::SetUp());
+        ASSERT_NO_FATAL_FAILURE(tests::pkcs11::Pkcs11TestFixture::SetUp());
 
         m_dir = ::tests::utility::TempDirectory("pkcs11_cert_slot");
         std::filesystem::remove_all(m_dir);
@@ -104,10 +102,11 @@ class Pkcs11CertSlotHandlerTest : public tests::softhsm::SofthsmTestFixture
         ASSERT_TRUE(m_module->Init().has_value());
 
         pkcs11_ns::Pkcs11ProviderConfig config{};
-        config.tokenLabel = kTokenLabel;
-        config.userPin = kUserPin;
+        config.tokenLabel = GetTokenLabel();
+        config.userPin = GetUserPin();
         m_provider = std::make_shared<pkcs11_ns::Pkcs11Provider>(std::move(config), m_module);
-        ASSERT_TRUE(m_provider->Initialize(score::crypto::daemon::provider::ProviderInitContext{1, "SOFTHSM_TEST"}));
+        ASSERT_TRUE(m_provider->Initialize(
+            score::crypto::daemon::provider::ProviderInitContext{GetProviderId(), GetProviderName()}));
 
         m_parser = std::make_shared<openssl_ns::OpenSslCertParser>(common::ProviderId{1U});
         m_handler = std::make_unique<pkcs11_ns::Pkcs11CertSlotHandler>(m_slot, m_provider, m_module, m_parser);
@@ -119,7 +118,7 @@ class Pkcs11CertSlotHandlerTest : public tests::softhsm::SofthsmTestFixture
         m_handler.reset();
         m_provider.reset();
         m_module.reset();
-        tests::softhsm::SofthsmTestFixture::TearDown();
+        tests::pkcs11::Pkcs11TestFixture::TearDown();
         std::error_code ec;
         std::filesystem::remove_all(m_dir, ec);
     }
