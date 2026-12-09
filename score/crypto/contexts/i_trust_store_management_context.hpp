@@ -73,13 +73,14 @@ class ITrustStoreManagementContext : public IContext
     virtual score::Result<std::monostate> AddCertificateToTrustStore(const CryptoResourceId& trust_store,
                                                                      const CryptoResourceId& cert) = 0;
 
-    /// @brief Adds a certificate and propagates its associated CRL.
+    /// @brief Adds a certificate to a persistent trust store together with its CRL, if it has one.
+    ///
+    /// The certificate's CRL is its session-scoped CRL (see `ICertificateManagementContext::ImportCrl`),
+    /// otherwise the CRL of the slot it comes from. A CRL not issued by the certificate is not added.
+    ///
     /// @param trust_store Handle to the trust store (type = kCertificateTrustStore)
     /// @param cert        Handle to the certificate to add (type = kCertificate or kCertSlot)
-    /// The CRL is resolved daemon-side from the certificate resource's
-    ///                    session-scoped CRL association (see
-    ///                    `ICertificateManagementContext::ImportCrl`) or, failing that,
-    ///                    from the source slot's persistent CRL — no raw bytes are passed here.
+    /// @return std::monostate on success, error if the trust store cannot be updated
     virtual score::Result<std::monostate> AddCertificateToTrustStoreWithCrl(const CryptoResourceId& trust_store,
                                                                             const CryptoResourceId& cert) = 0;
 
@@ -102,7 +103,7 @@ class ITrustStoreManagementContext : public IContext
     /// @param sha256_fingerprint 32-byte SHA-256 fingerprint of the certificate to remove
     virtual score::Result<std::monostate> RemoveCertificateFromTrustStore(
         const CryptoResourceId& trust_store,
-        score::cpp::span<const uint8_t> sha256_fingerprint) = 0;
+        score::cpp::span<const uint8_t, kSha256FingerprintSize> sha256_fingerprint) = 0;
 
     /// @brief Enables a disabled trust store member identified by its slot resource.
     ///
@@ -136,7 +137,7 @@ class ITrustStoreManagementContext : public IContext
     /// @brief Acknowledges an unexpected content change on a conditional-external member.
     ///
     /// A kConditionalExternal member is automatically disabled when its slot content
-    /// changes without acknowledgement (see MemberInfo state). This
+    /// changes without acknowledgement (reported as `MemberStatus::kFingerprintMismatch`). This
     /// re-baselines the accepted fingerprint and re-enables the member only if the
     /// slot still contains the certificate version the caller inspected. The expected
     /// fingerprint should be the certificate-content fingerprint shown in
@@ -158,11 +159,11 @@ class ITrustStoreManagementContext : public IContext
     /// @param expected_sha256_fingerprint 32-byte SHA-256 fingerprint of the certificate
     ///        version the caller inspected.
     /// @return std::monostate on a matching fingerprint; error if the fingerprint is
-    ///         malformed, stale, or the member cannot be acknowledged.
+    ///         stale or the member cannot be acknowledged.
     virtual score::Result<std::monostate> AcknowledgeTrustStoreMemberUpdate(
         const CryptoResourceId& trust_store,
         const CryptoResourceId& slot,
-        score::cpp::span<const uint8_t> expected_sha256_fingerprint) = 0;
+        score::cpp::span<const uint8_t, kSha256FingerprintSize> expected_sha256_fingerprint) = 0;
 
     /// @brief Imports a CRL for a trust store exclusive member identified by its slot resource.
     ///
