@@ -512,7 +512,7 @@
                   
   <section id="certificate-management-detailed-design">
 <h1>Certificate Management Detailed Design<a class="headerlink" href="#certificate-management-detailed-design" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-dae28dbb">
+<div class="need_container docutils container" id="SNCB-50cc53c3">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_document table" id="doc__crypto_cert_management_detailed_design">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -627,16 +627,21 @@ stores as described in <a class="reference internal" href="#cert-management-writ
 session-scoped CRL, the slot’s certificate for a persistent one. A persistent
 CRL, including one saved with its certificate, is stored only while the slot
 holds the certificate it was validated against; otherwise the write is refused
-with <code class="docutils literal notranslate"><span class="pre">kResourceBusy</span></code>.</p>
+with <code class="docutils literal notranslate"><span class="pre">kResourceBusy</span></code>. For an exclusive trust-store member, the trust store’s
+own certificate writes advance the slot’s certificate revision, and the member
+CRL is compared and stored under the trust store’s mutex.</p>
 <p class="plantuml">
 <object data="../../../../../../../_images/plantuml-70e4c9a07166fd0ac2424a36067ee075dd188c09.svg" type="image/svg+xml" style="width:2151px;height:1331px;background:#FFFFFF;"></object></p>
 </section>
 <section id="adding-a-certificate-to-a-trust-store">
 <span id="cert-management-add-trust-store-certificate"></span><h3>Adding a certificate to a trust store<a class="headerlink" href="#adding-a-certificate-to-a-trust-store" title="Link to this heading">#</a></h3>
-<p>When CRL propagation is requested, the source CRL may be session-scoped or
-persistent, as described in <a class="reference internal" href="#cert-management-import-crl"><span class="std std-ref">Importing a CRL</span></a>.</p>
+<p>When CRL propagation is requested, the certificate’s CRL is resolved as when
+saving a certificate with its CRL: its session-scoped CRL, otherwise the CRL of
+the slot it comes from. The CRL is validated against the certificate; a CRL the
+certificate did not issue is treated as absent, and the certificate is added
+without a CRL.</p>
 <p class="plantuml">
-<object data="../../../../../../../_images/plantuml-7a0ba0db3f3655a04c8a60c3bbabb594a17e3ec1.svg" type="image/svg+xml" style="width:2187px;height:1671px;background:#FFFFFF;"></object></p>
+<object data="../../../../../../../_images/plantuml-21203e018887dbd189226c11cb395a93363bf517.svg" type="image/svg+xml" style="width:2035px;height:1728px;background:#FFFFFF;"></object></p>
 </section>
 <section id="verifying-a-certificate">
 <span id="cert-management-verify-certificate"></span><h3>Verifying a certificate<a class="headerlink" href="#verifying-a-certificate" title="Link to this heading">#</a></h3>
