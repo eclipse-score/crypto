@@ -35,7 +35,6 @@ DEPS = [
     "@score_crates//:once_cell",
     "@score_crates//:openssl",
     "@score_crates//:parking_lot",
-    "@score_crates//:parsec_client",
     "@score_crates//:serde",
     "@score_crates//:serde_json",
     "@score_crates//:tempfile",
