@@ -11,17 +11,17 @@
  * SPDX-License-Identifier: Apache-2.0
  *******************************************************************************/
 
-#include "score/crypto/src/api/config/certificate_context_config.hpp"
-#include "score/crypto/src/api/config/trust_store_management_context_config.hpp"
-#include "score/crypto/src/api/contexts/i_certificate_management_context.hpp"
-#include "score/crypto/src/api/contexts/i_trust_store_management_context.hpp"
-#include "score/crypto/src/api/crypto_stack_factory.hpp"
-#include "score/crypto/src/api/i_crypto_context.hpp"
-#include "score/crypto/src/api/i_crypto_stack.hpp"
-#include "score/crypto/src/api/objects/i_cert_slot_object.hpp"
-#include "score/crypto/src/api/objects/i_certificate_object.hpp"
-#include "score/crypto/src/api/objects/i_trust_store_object.hpp"
-#include "score/crypto/src/api/types/certificate.hpp"
+#include "score/crypto/config/certificate_context_config.hpp"
+#include "score/crypto/config/trust_store_management_context_config.hpp"
+#include "score/crypto/contexts/i_certificate_management_context.hpp"
+#include "score/crypto/contexts/i_trust_store_management_context.hpp"
+#include "score/crypto/crypto_stack_factory.hpp"
+#include "score/crypto/i_crypto_context.hpp"
+#include "score/crypto/i_crypto_stack.hpp"
+#include "score/crypto/objects/i_cert_slot_object.hpp"
+#include "score/crypto/objects/i_certificate_object.hpp"
+#include "score/crypto/objects/i_trust_store_object.hpp"
+#include "score/crypto/types/certificate.hpp"
 
 #include <gtest/gtest.h>
 
