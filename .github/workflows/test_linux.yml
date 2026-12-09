@@ -51,29 +51,29 @@ jobs:
             bazel-args: --//score/crypto/src/backend:score_crypto_score_backend_enabled=False
             bazel-configs: x86_64-linux
             build-targets: ""
-            test-targets: //score/...
+            test-targets: //score/crypto/...
             working-directory: "."
           - name: Linux x86_64, OpenSSL provider
             artifact-name: score-crypto-linux-x86-64-openssl
             bazel-args: --//score/crypto/src/backend:score_crypto_pkcs11_backend_enabled=False
             bazel-configs: x86_64-linux
             build-targets: ""
-            test-targets: //score/...
+            test-targets: //score/crypto/...
             working-directory: "."
-          - name: OpenSSL provider runtime
-            artifact-name: score-crypto-integration-openssl
+          - name: "Example integration: OpenSSL provider runtime"
+            artifact-name: example-score-crypto-openssl
             bazel-configs: x86_64-linux openssl-only
             build-targets: ""
             test-targets: //...
             working-directory: examples/integration
-          - name: PKCS11 provider build
-            artifact-name: score-crypto-integration-pkcs11
+          - name: "Example integration: PKCS11 provider build"
+            artifact-name: example-score-crypto-pkcs11
             bazel-configs: x86_64-linux pkcs11-only
             build-targets: //...
             test-targets: ""
             working-directory: examples/integration
-          - name: All providers build
-            artifact-name: score-crypto-integration-all-backends
+          - name: "Example integration: All providers build"
+            artifact-name: example-score-crypto-all-backends
             bazel-configs: x86_64-linux all-backends
             build-targets: //...
             test-targets: ""
