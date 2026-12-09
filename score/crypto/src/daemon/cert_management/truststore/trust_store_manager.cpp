@@ -316,10 +316,12 @@ score::crypto::Expected<std::monostate, Error> TrustStoreManager::AddMember(Trus
     return store->AddMember(cert, std::move(crl));
 }
 
-score::crypto::Expected<std::monostate, Error> TrustStoreManager::StoreCrlForMember(TrustStoreHandle handle,
-                                                                                    CertSlotHandle slot,
-                                                                                    const CrlData& crl,
-                                                                                    data_manager::ClientId client_id)
+score::crypto::Expected<std::monostate, Error> TrustStoreManager::StoreCrlForMember(
+    TrustStoreHandle handle,
+    CertSlotHandle slot,
+    const CrlData& crl,
+    CertificateRevision certificate_revision,
+    data_manager::ClientId client_id)
 {
     const auto store = FindStore(handle);
     if (!store || !slot.IsValid())
@@ -334,7 +336,7 @@ score::crypto::Expected<std::monostate, Error> TrustStoreManager::StoreCrlForMem
     {
         return score::crypto::make_unexpected(Error::kAccessDenied);
     }
-    return store->StoreCrlForMember(slot, crl);
+    return store->StoreCrlForMember(slot, crl, certificate_revision);
 }
 
 score::crypto::Expected<std::monostate, Error> TrustStoreManager::ClearCrlForMember(TrustStoreHandle handle,

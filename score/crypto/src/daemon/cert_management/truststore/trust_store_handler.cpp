@@ -1008,8 +1008,8 @@ score::crypto::Expected<std::monostate, Error> TrustStoreHandler::AddMember(cons
     return score::crypto::make_unexpected(Error::kTrustStoreCapacityExceeded);
 }
 
-score::crypto::Expected<std::monostate, Error> TrustStoreHandler::StoreCrlForMember(CertSlotHandle slot,
-                                                                                    const CrlData& crl)
+score::crypto::Expected<std::monostate, Error>
+TrustStoreHandler::StoreCrlForMember(CertSlotHandle slot, const CrlData& crl, CertificateRevision certificate_revision)
 {
     std::lock_guard lock(m_mutex);
     if (!m_valid)
@@ -1027,6 +1027,14 @@ score::crypto::Expected<std::monostate, Error> TrustStoreHandler::StoreCrlForMem
         if (member.kind != TrustStoreMemberKind::kExclusiveMutable)
         {
             return score::crypto::make_unexpected(Error::kUnsupportedOperation);
+        }
+        // The trust store's certificate writes to this slot hold the same mutex, so the check stays valid for the
+        // write below.
+        if (m_slot_manager->GetCertificateRevisionForTrustStore(target.slot) != certificate_revision)
+        {
+            score::mw::log::LogError() << kLogPrefix
+                                       << "StoreCrlForMember: the certificate changed since the CRL was validated";
+            return score::crypto::make_unexpected(Error::kResourceBusy);
         }
         const auto stored = target.handler->StoreCrl(crl);
         InvalidateCrl(target.slot);
