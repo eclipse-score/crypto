@@ -251,7 +251,7 @@ cc_binary(
         "//score/tests/test_vectors/config:integration_test_config",
     ],
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "@googletest//:gtest_main",
     ],
 )
@@ -268,7 +268,7 @@ cc_binary(
         "//score/tests/test_vectors/config:integration_test_config",
     ],
     deps = [
-        "//score/crypto/src/api:crypto_stack",
+        "//score/crypto:crypto_stack",
         "@googletest//:gtest_main",
     ],
 )

@@ -11,14 +11,14 @@
  * SPDX-License-Identifier: Apache-2.0
  *******************************************************************************/
 
-#include "score/crypto/src/api/config/certificate_context_config.hpp"
-#include "score/crypto/src/api/config/certificate_verification_context_config.hpp"
-#include "score/crypto/src/api/contexts/i_certificate_management_context.hpp"
-#include "score/crypto/src/api/contexts/i_certificate_verification_context.hpp"
-#include "score/crypto/src/api/crypto_stack_factory.hpp"
-#include "score/crypto/src/api/i_crypto_context.hpp"
-#include "score/crypto/src/api/i_crypto_stack.hpp"
-#include "score/crypto/src/api/objects/i_trust_store_object.hpp"
+#include "score/crypto/config/certificate_context_config.hpp"
+#include "score/crypto/config/certificate_verification_context_config.hpp"
+#include "score/crypto/contexts/i_certificate_management_context.hpp"
+#include "score/crypto/contexts/i_certificate_verification_context.hpp"
+#include "score/crypto/crypto_stack_factory.hpp"
+#include "score/crypto/i_crypto_context.hpp"
+#include "score/crypto/i_crypto_stack.hpp"
+#include "score/crypto/objects/i_trust_store_object.hpp"
 
 #include <gtest/gtest.h>
 
