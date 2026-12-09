@@ -55,24 +55,14 @@ trap cleanup EXIT
 "${daemon_binary}" >"${daemon_log}" 2>&1 &
 daemon_pid="$!"
 
-# Probe readiness through the public client API instead of depending on the
-# daemon's transport-specific endpoint representation.
-client_succeeded=false
-for _ in {1..100}; do
-    if "${client_binary}" >"${client_log}" 2>&1; then
-        client_succeeded=true
-        break
-    fi
+# Connection establishment waits for the daemon within the client's operation
+# timeout, so a separate process-level retry loop is unnecessary.
+if ! "${client_binary}" >"${client_log}" 2>&1; then
     if ! kill -0 "${daemon_pid}" 2>/dev/null; then
         printf 'Crypto daemon exited before becoming ready.\n' >&2
-        cat "${daemon_log}" >&2
-        exit 1
+    else
+        printf 'Hashing client failed.\n' >&2
     fi
-    sleep 0.1
-done
-
-if [[ "${client_succeeded}" != true ]]; then
-    printf 'Timed out waiting for the crypto daemon.\n' >&2
     printf 'Hashing client output:\n' >&2
     cat "${client_log}" >&2
     printf 'Crypto daemon output:\n' >&2

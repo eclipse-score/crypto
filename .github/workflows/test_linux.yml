@@ -13,6 +13,10 @@
 
 name: Build and Test (Linux)
 
+permissions:
+  actions: write
+  contents: read
+
 on:
   pull_request:
     types: [opened, reopened, synchronize]
@@ -31,57 +35,56 @@ jobs:
       matrix:
         include:
           - name: Linux x86_64, default backend
-            bazel-target: "test //score/... --config=x86_64-linux"
-            upload-name: "score_crypto linux x86_64 test results"
+            artifact-name: score-crypto-linux-x86-64
+            bazel-configs: x86_64-linux
+            build-targets: ""
+            test-targets: //score/...
+            working-directory: "."
           - name: Linux aarch64, default backend
-            bazel-target: "build //score/... --config=aarch64-linux"
-            upload-name: "NO UPLOAD OF TEST RESULTS CONFIGURED"
+            artifact-name: score-crypto-linux-aarch64
+            bazel-configs: aarch64-linux
+            build-targets: //score/...
+            test-targets: ""
+            working-directory: "."
           - name: Linux x86_64, PKCS11 provider
-            bazel-target: "test //score/... --config=x86_64-linux --//score/crypto/src/backend:score_crypto_score_backend_enabled=False"
-            upload-name: "score_crypto linux x86_64 PKCS11 provider test results"
+            artifact-name: score-crypto-linux-x86-64-pkcs11
+            bazel-args: --//score/crypto/src/backend:score_crypto_score_backend_enabled=False
+            bazel-configs: x86_64-linux
+            build-targets: ""
+            test-targets: //score/...
+            working-directory: "."
           - name: Linux x86_64, OpenSSL provider
-            bazel-target: "test //score/... --config=x86_64-linux --//score/crypto/src/backend:score_crypto_pkcs11_backend_enabled=False"
-            upload-name: "score_crypto linux x86_64 OpenSSL provider test results"
-    uses: eclipse-score/cicd-workflows/.github/workflows/tests.yml@ace627933d0924894a3d066254f25d099732612e
-    with:
-      bazel-target: ${{ matrix.bazel-target }}
-      upload-name: ${{ matrix.upload-name }}
-
-  integration-example:
-    name: Integration Example (${{ matrix.name }})
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
+            artifact-name: score-crypto-linux-x86-64-openssl
+            bazel-args: --//score/crypto/src/backend:score_crypto_pkcs11_backend_enabled=False
+            bazel-configs: x86_64-linux
+            build-targets: ""
+            test-targets: //score/...
+            working-directory: "."
           - name: OpenSSL provider runtime
-            bazel-command: test
-            backend-config: openssl-only
+            artifact-name: score-crypto-integration-openssl
+            bazel-configs: x86_64-linux openssl-only
+            build-targets: ""
+            test-targets: //...
+            working-directory: examples/integration
           - name: PKCS11 provider build
-            bazel-command: build
-            backend-config: pkcs11-only
+            artifact-name: score-crypto-integration-pkcs11
+            bazel-configs: x86_64-linux pkcs11-only
+            build-targets: //...
+            test-targets: ""
+            working-directory: examples/integration
           - name: All providers build
-            bazel-command: build
-            backend-config: all-backends
-    defaults:
-      run:
-        working-directory: examples/integration
-    steps:
-      - uses: eclipse-score/more-disk-space@beee38c3b4426a7c43fdfeb2495d1af812179c3e # v1.3.0
-
-      - name: Checkout repository
-        uses: actions/checkout@v7.0.1
-
-      - name: Setup Bazel with shared caching
-        uses: eclipse-score/cicd-actions/setup-bazel-cache@e2a2a587a759b681632040ec1e1294015a0405f5 # setup-bazel-cache/v0.1.0
-        with:
-          disk-cache-key: ${{ github.job }}-${{ matrix.backend-config }}
-
-      - name: Enable the Bazel Linux sandbox
-        uses: eclipse-score/cicd-actions/unblock-user-namespace-for-linux-sandbox@212bbf86267e9381da9d2daf962d12f6feafbc90
-
-      - name: Verify external module integration
-        run: bazel ${{ matrix.bazel-command }} //... --config=x86_64-linux --config=${{ matrix.backend-config }}
+            artifact-name: score-crypto-integration-all-backends
+            bazel-configs: x86_64-linux all-backends
+            build-targets: //...
+            test-targets: ""
+            working-directory: examples/integration
+    uses: eclipse-score/cicd-workflows/.github/workflows/bazel.yml@a5f30a480baf997ce176bfc79282b9127c0a5a08 # main (2026-12-07)
+    with:
+      artifact-name: test-report-${{ matrix.artifact-name }}
+      bazel-args: ${{ matrix.bazel-args || '' }}
+      bazel-configs: ${{ matrix.bazel-configs }}
+      build-targets: ${{ matrix.build-targets }}
+      cache-key: ${{ github.workflow }}-tests-${{ matrix.artifact-name }}
+      disk-cleanup-level: 4
+      test-targets: ${{ matrix.test-targets }}
+      working-directory: ${{ matrix.working-directory }}

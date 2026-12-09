@@ -40,5 +40,3 @@ gcc.toolchain(
     version = "12.2.0",
 )
 use_repo(gcc, "score_gcc_x86_64_toolchain")
-
-bazel_dep(name = "score_toolchains_rust", version = "0.10.1", dev_dependency = True)
