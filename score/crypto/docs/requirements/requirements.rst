@@ -155,6 +155,495 @@ Provider Selection
    component shall use the corresponding fallback category only if the preferred
    provider is unavailable or does not support the requested operation.
 
+Certificate Management
+======================
+
+.. comp_req:: Parse a certificate
+   :id: comp_req__crypto__cert_parse
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall parse one DER or PEM encoded X.509 certificate into a certificate resource
+   owned by the caller.
+
+.. comp_req:: Parse a certificate sequence
+   :id: comp_req__crypto__cert_parse_sequence
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall parse consecutive PEM certificates, or consecutive DER certificates, into
+   certificate resources in input order, without checking their chain relationships or trust.
+
+.. comp_req:: Parse a certificate sequence completely or not at all
+   :id: comp_req__crypto__cert_parse_seq_atomic
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   When any certificate of a sequence cannot be parsed, the Crypto component shall register none of the
+   certificates of that sequence.
+
+.. comp_req:: Refuse certificate input in other formats
+   :id: comp_req__crypto__cert_format_refused
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse certificate input whose format is neither DER nor PEM as an invalid
+   argument, and shall register no certificate for it.
+
+.. comp_req:: Save a certificate to a slot
+   :id: comp_req__crypto__cert_save
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall store a certificate resource, or the certificate of a certificate slot, in a
+   target certificate slot, replacing the certificate stored there, and shall keep the source available.
+
+.. comp_req:: Save a certificate with its CRL
+   :id: comp_req__crypto__cert_save_with_crl
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   When saving a certificate with its CRL, the Crypto component shall store with it the CRL associated
+   with the certificate resource, otherwise the CRL of its source slot, provided that the certificate
+   issued that CRL; otherwise it shall store the certificate without a CRL.
+
+.. comp_req:: Load a certificate from a slot
+   :id: comp_req__crypto__cert_load
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall load the certificate stored in a certificate slot as a certificate resource
+   owned by the caller.
+
+.. comp_req:: Clear a certificate slot
+   :id: comp_req__crypto__cert_clear
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall clear a certificate slot by removing its certificate and its CRL, leaving the
+   slot empty.
+
+.. comp_req:: Export a certificate
+   :id: comp_req__crypto__cert_export
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall export a certificate resource, or the certificate of a certificate slot, in
+   DER or PEM encoding.
+
+.. comp_req:: Convert a certificate encoding
+   :id: comp_req__crypto__cert_convert
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall convert one encoded certificate between DER and PEM without registering it.
+
+.. comp_req:: Report the output size of an export or conversion
+   :id: comp_req__crypto__cert_output_size
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall report, before a certificate export or conversion, the size in bytes of its
+   output.
+
+.. comp_req:: Provide certificate fields
+   :id: comp_req__crypto__cert_object_fields
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall provide for a certificate resource or a certificate slot the subject, issuer,
+   validity period, serial number, SHA-256 fingerprint, public-key algorithm, and the metadata of its CRL
+   when it has one.
+
+.. comp_req:: Provide certificate slot state
+   :id: comp_req__crypto__cert_slot_object_state
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall provide for a certificate slot whether it holds a certificate and whether it
+   holds a CRL.
+
+.. comp_req:: Keep certificate objects unchanged once obtained
+   :id: comp_req__crypto__cert_object_snapshot
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall report through a certificate object the values read when the object was
+   obtained, and shall report a later change of the certificate or its CRL through an object obtained
+   after the change.
+
+.. comp_req:: Keep certificate slot objects unchanged once obtained
+   :id: comp_req__crypto__cert_slot_obj_snapshot
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall report through a certificate slot object the state read when the object was
+   obtained, and shall report a later change of the slot's certificate or CRL through an object obtained
+   after the change.
+
+.. comp_req:: Associate a CRL with a certificate resource
+   :id: comp_req__crypto__crl_import_session
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall associate a CRL with a certificate resource for the lifetime of that
+   resource, without requiring write access to any certificate slot.
+
+.. comp_req:: Store a CRL in a certificate slot
+   :id: comp_req__crypto__crl_import_slot
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall store a CRL persistently in a certificate slot, associated with the slot's
+   certificate.
+
+.. comp_req:: Accept only a CRL issued by its certificate
+   :id: comp_req__crypto__crl_issuer_check
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse to associate or store a CRL that was not issued by the certificate it
+   is imported for.
+
+.. comp_req:: Refuse CRL input in other formats
+   :id: comp_req__crypto__crl_format_refused
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse CRL input whose format is neither DER nor PEM as an invalid argument,
+   and shall associate or store no CRL for it.
+
+.. comp_req:: Remove the CRL of a certificate slot
+   :id: comp_req__crypto__crl_delete
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall remove the CRL stored in a certificate slot and keep the slot's certificate.
+
+.. comp_req:: Refuse certificate slot changes without write access
+   :id: comp_req__crypto__cert_slot_write_access
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse to save, clear, import a CRL into, or remove the CRL of a certificate
+   slot for a client without write access to that slot, and shall leave the slot unchanged.
+
+Trust-Store Management
+======================
+
+.. comp_req:: Add a certificate to a trust store
+   :id: comp_req__crypto__tstore_add
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall add a certificate to a trust store by storing it in a free certificate slot
+   owned by that trust store, as an enabled member.
+
+.. comp_req:: Add a trust-store member once
+   :id: comp_req__crypto__tstore_add_existing
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   When a certificate is already a member of a trust store, the Crypto component shall report success for
+   adding it to that trust store without adding a further member.
+
+.. comp_req:: Add a trust-store member with its CRL
+   :id: comp_req__crypto__tstore_add_with_crl
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   When adding a certificate with its CRL, the Crypto component shall store with the member the CRL
+   associated with the certificate resource, otherwise the CRL of its source slot, provided that the
+   certificate issued that CRL; otherwise it shall add the certificate without a CRL.
+
+.. comp_req:: Remove a trust-store member
+   :id: comp_req__crypto__tstore_remove
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall remove a member owned by a trust store, identified by a certificate resource
+   or by its SHA-256 fingerprint, and shall clear the member's slot.
+
+.. comp_req:: Remove only owned trust-store members
+   :id: comp_req__crypto__tstore_remove_owned
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse to remove a trust-store member that is not owned by the trust store.
+
+.. comp_req:: Disable a trust-store member
+   :id: comp_req__crypto__tstore_disable
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall disable a trust-store member, keeping it in the trust store and excluding it
+   from the trust anchors.
+
+.. comp_req:: Enable a trust-store member
+   :id: comp_req__crypto__tstore_enable
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall enable a disabled trust-store member, including it in the trust anchors.
+
+.. comp_req:: Enable a conditional member only with accepted content
+   :id: comp_req__crypto__tstore_enable_condition
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse to enable a conditional external trust-store member whose current
+   certificate does not match an accepted fingerprint.
+
+.. comp_req:: Acknowledge changed content of a conditional member
+   :id: comp_req__crypto__tstore_acknowledge
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall accept the current certificate of a conditional external trust-store member
+   and enable the member only when the certificate's SHA-256 fingerprint matches the fingerprint the
+   caller presents.
+
+.. comp_req:: Import a CRL for an owned trust-store member
+   :id: comp_req__crypto__tstore_member_crl
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall store a CRL for a trust-store member owned by the trust store, provided that
+   the member's certificate issued it.
+
+.. comp_req:: Remove the CRL of an owned trust-store member
+   :id: comp_req__crypto__tstore_member_crl_del
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall remove the CRL of a trust-store member owned by the trust store.
+
+.. comp_req:: Change member CRLs only for owned members
+   :id: comp_req__crypto__tstore_member_crl_owned
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse a CRL import or removal through a trust store for a member that the
+   trust store does not own.
+
+.. comp_req:: Refuse trust-store changes without write access
+   :id: comp_req__crypto__tstore_write_access
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall refuse every change of a trust store's members, their state, or their CRLs
+   for a client without write access to that trust store, and shall leave the trust store unchanged.
+
+.. comp_req:: List trust-store members
+   :id: comp_req__crypto__tstore_members
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall provide for a trust store each member's slot, SHA-256 fingerprint, subject,
+   issuer, serial number, membership kind, and status.
+
+.. comp_req:: Read trust-store members individually
+   :id: comp_req__crypto__tstore_object_snapshot
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall report each member of a trust-store object as read when that member was
+   read.
+
+.. comp_req:: Provide the certificate and slot of a trust-store member
+   :id: comp_req__crypto__tstore_member_objects
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall provide, for a client that may read a trust store, the certificate object and
+   the certificate slot object of each member through the member's slot, with the certificate's SHA-256
+   fingerprint equal to the member's.
+
 Certificate Verification
 ========================
 
