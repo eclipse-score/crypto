@@ -107,7 +107,7 @@ cc_test(
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
         "//score/crypto/src/daemon/cert_management:cert_management_internal_headers",
         "//score/crypto/src/daemon/cert_management:cert_management_runtime_headers",
-        "//score/crypto/src/daemon/cert_management:cert_management_slot_backend_headers",
+        "//score/crypto/src/daemon/cert_management:cert_management_slot_backend",
         "//score/crypto/src/daemon/common/storage:kv_deployment",
         "//score/crypto/src/daemon/config:config_types",
         "//score/crypto/src/daemon/provider:provider_manager",

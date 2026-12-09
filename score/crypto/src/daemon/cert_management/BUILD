@@ -278,8 +278,11 @@ cc_library(
     ],
 )
 
+# The interfaces, with the out-of-line definitions of ICertSlotHandler so that a slot handler
+# outside this package links without the cert management module.
 cc_library(
     name = "cert_management_headers",
+    srcs = ["interfaces/i_cert_slot_handler.cpp"],
     hdrs = [
         "interfaces/access_policy.hpp",
         "interfaces/cert_object.hpp",
@@ -332,12 +335,19 @@ cc_library(
     ],
 )
 
+# File-backed CRL storage and descriptor access shared by the slot handlers. Provider slot
+# handlers depend on this target, not on the cert management module.
 cc_library(
-    name = "cert_management_slot_backend_headers",
+    name = "cert_management_slot_backend",
+    srcs = [
+        "slot/deployment_loader.cpp",
+        "slot/deployment_writer.cpp",
+        "slot/file_backed_crl_storage.cpp",
+    ],
     hdrs = [
-        "slot/file_backed_crl_storage.hpp",
         "slot/deployment_loader.hpp",
         "slot/deployment_writer.hpp",
+        "slot/file_backed_crl_storage.hpp",
     ],
     visibility = [
         "//score/crypto/src/daemon/cert_management:__pkg__",
@@ -353,6 +363,9 @@ cc_library(
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common/storage:deployment_iface",
         "//score/crypto/src/daemon/common/storage:file_io",
+        "//score/crypto/src/daemon/common/storage:kv_deployment",
+        "@score_baselibs//score/filesystem",
+        "@score_baselibs//score/mw/log",
     ],
 )
 
@@ -374,7 +387,7 @@ cc_library(
     deps = [
         ":cert_management_headers",
         ":cert_management_runtime_headers",
-        ":cert_management_slot_backend_headers",
+        ":cert_management_slot_backend",
         "//score/crypto/src/common:common_types",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common/storage:file_io",
@@ -505,13 +518,9 @@ cc_library(
         "query/get_trust_store_member_object_query.cpp",
         "core/cert_management_service.cpp",
         "core/cert_registry.cpp",
-        "interfaces/i_cert_slot_handler.cpp",
         "policy/access_policy_enforcer.cpp",
         "slot/config_driven_slot_catalog.cpp",
         "truststore/config_driven_trust_store_catalog.cpp",
-        "slot/file_backed_crl_storage.cpp",
-        "slot/deployment_loader.cpp",
-        "slot/deployment_writer.cpp",
         "slot/file_backed_slot_handler.cpp",
         "slot/cert_slot_manager.cpp",
         "slot/slot_handler_factory.cpp",
@@ -523,7 +532,7 @@ cc_library(
     deps = [
         ":cert_management_headers",
         ":cert_management_runtime_headers",
-        ":cert_management_slot_backend_headers",
+        ":cert_management_slot_backend",
         ":cert_management_internal_headers",
         ":cert_management_daemon_headers",
         ":cert_object_response_builder",
