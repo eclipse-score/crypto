@@ -233,11 +233,18 @@ score::crypto::Expected<CertObject::Sptr, Error> BuildObject(X509* certificate,
     return std::make_shared<CertObject>(std::move(metadata), std::vector<std::uint8_t>{bytes, bytes + size}, format);
 }
 
+bool IsDerOrPem(score::crypto::FormatType format)
+{
+    return format == score::crypto::FormatType::kDer || format == score::crypto::FormatType::kPem;
+}
+
 }  // namespace
 
 score::crypto::Expected<::score::crypto::daemon::cert_management::CertObject::Sptr, common::DaemonErrorCode>
 OpenSslCertParser::ParseCertificate(const std::uint8_t* bytes, std::size_t size, score::crypto::FormatType format)
 {
+    if (!IsDerOrPem(format))
+        return score::crypto::make_unexpected(common::DaemonErrorCode::kInvalidArgument);
     auto certificate = ParseSingleCertificate(bytes, size, format);
     if (!certificate)
         return score::crypto::make_unexpected(common::DaemonErrorCode::kCertificateParsingFailed);
@@ -248,6 +255,8 @@ score::crypto::Expected<std::vector<::score::crypto::daemon::cert_management::Ce
                         common::DaemonErrorCode>
 OpenSslCertParser::ParseCertificates(const std::uint8_t* bytes, std::size_t size, score::crypto::FormatType format)
 {
+    if (!IsDerOrPem(format))
+        return score::crypto::make_unexpected(common::DaemonErrorCode::kInvalidArgument);
     if (bytes == nullptr || size == 0U)
         return score::crypto::make_unexpected(common::DaemonErrorCode::kCertificateParsingFailed);
 
@@ -313,7 +322,7 @@ score::crypto::Expected<std::vector<std::uint8_t>, common::DaemonErrorCode> Open
     const CertObject& certificate,
     score::crypto::FormatType format)
 {
-    if (format != score::crypto::FormatType::kDer && format != score::crypto::FormatType::kPem)
+    if (!IsDerOrPem(format))
         return score::crypto::make_unexpected(Error::kInvalidFormat);
 
     const auto raw_bytes = certificate.GetRawBytes();

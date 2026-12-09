@@ -159,6 +159,37 @@ TEST(OpenSslCertParserTest, RejectsPemBundleInSingleCertificateParse)
     EXPECT_FALSE(result.has_value());
 }
 
+// A format other than DER or PEM is refused, even for input that would parse as PEM.
+TEST(OpenSslCertParserTest, ParseCertificate_FormatNeitherDerNorPem_IsInvalidArgument)
+{
+    const auto pem = ReadCertificateVector();
+    ASSERT_FALSE(pem.empty());
+    OpenSslCertParser parser{ProviderId{1U}};
+    for (const auto format : {FormatType::kRaw, static_cast<FormatType>(0xFFU)})
+    {
+        const auto result =
+            parser.ParseCertificate(reinterpret_cast<const std::uint8_t*>(pem.data()), pem.size(), format);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), DaemonErrorCode::kInvalidArgument);
+    }
+}
+
+// A format other than DER or PEM is refused, even for input that would parse as a PEM sequence.
+TEST(OpenSslCertParserTest, ParseCertificates_FormatNeitherDerNorPem_IsInvalidArgument)
+{
+    const auto pem = ReadCertificateVector();
+    ASSERT_FALSE(pem.empty());
+    const auto bundle = pem + pem;
+    OpenSslCertParser parser{ProviderId{1U}};
+    for (const auto format : {FormatType::kRaw, static_cast<FormatType>(0xFFU)})
+    {
+        const auto result =
+            parser.ParseCertificates(reinterpret_cast<const std::uint8_t*>(bundle.data()), bundle.size(), format);
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), DaemonErrorCode::kInvalidArgument);
+    }
+}
+
 TEST(OpenSslCertParserTest, EncodesCertificateInRequestedFormat)
 {
     const auto pem = ReadCertificateVector();
