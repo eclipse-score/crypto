@@ -32,9 +32,10 @@ participant "Trust-store descriptor" as Descriptor
 App -> Context : AddCertificateToTrustStore(store, cert)
 Context -> Executor : TRUST_STORE_ADD_CERT
 Executor -> Service : resolve trust store and certificate
-group Planned: AddCertificateToTrustStoreWithCrl, CRL propagation from the source
+opt CRL propagation requested
   Executor -> Service : ResolveCrlData(cert)
   Service --> Executor : CrlData::Sptrc (null if none)
+  Executor -> Executor : validate against the certificate;\na CRL not issued by it is treated as absent
 end
 Executor -> TrustManager : AddMember(store, cert, client, CrlData::Sptrc)
 TrustManager -> TrustManager : CheckTrustStoreWritePermission(client)

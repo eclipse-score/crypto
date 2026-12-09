@@ -113,7 +113,9 @@ Import validates the CRL against its issuer: the certificate for a
 session-scoped CRL, the slot's certificate for a persistent one. A persistent
 CRL, including one saved with its certificate, is stored only while the slot
 holds the certificate it was validated against; otherwise the write is refused
-with ``kResourceBusy``.
+with ``kResourceBusy``. For an exclusive trust-store member, the trust store's
+own certificate writes advance the slot's certificate revision, and the member
+CRL is compared and stored under the trust store's mutex.
 
 .. uml:: uc_crl_import.puml
 
@@ -122,9 +124,11 @@ with ``kResourceBusy``.
 Adding a certificate to a trust store
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-When CRL propagation is requested, the source CRL may be session-scoped or
-persistent, as described in :ref:`Importing a CRL
-<cert_management_import_crl>`.
+When CRL propagation is requested, the certificate's CRL is resolved as when
+saving a certificate with its CRL: its session-scoped CRL, otherwise the CRL of
+the slot it comes from. The CRL is validated against the certificate; a CRL the
+certificate did not issue is treated as absent, and the certificate is added
+without a CRL.
 
 .. uml:: uc_trust_store_member_add.puml
 
