@@ -242,6 +242,13 @@ class CertSlotManager final : public ICertSlotManager
     [[nodiscard]] score::crypto::Expected<CertObject::Sptr, score::crypto::daemon::common::DaemonErrorCode>
     LoadCertificateForTrustStore(CertSlotHandle slot);
 
+    /// @brief Return the revision of the slot's certificate, without a client access check.
+    /// @details The revision advances with every certificate write, including the trust store's own. The trust store
+    /// compares it under its mutex before storing a member CRL.
+    /// @param slot Slot whose revision is returned.
+    /// @return The current certificate revision.
+    [[nodiscard]] CertificateRevision GetCertificateRevisionForTrustStore(CertSlotHandle slot);
+
     /// @brief Load the slot's CRL snapshot without a client access check.
     /// @param slot Slot to read.
     /// @return As LoadCrlData(), without the access-policy error.
