@@ -24,6 +24,6 @@ The Crypto module contains the following documented components:
 .. toctree::
    :maxdepth: 1
 
-   ../../crypto/components/crypto/index
-   ../../crypto/components/cryptoki/index
-   ../../crypto/components/pqc_provider/index
+   ../crypto/components/crypto/index
+   ../crypto/components/cryptoki/index
+   ../crypto/components/pqc_provider/index
