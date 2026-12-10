@@ -236,8 +236,8 @@ class EchoRequestHandler final : public daemon::control_plane::IRequestHandler
                 response.operations.push_back(protocol::SingleOperationResponse{
                     operation.operationId,
                     protocol::OPERATION_RESULT_SUCCESS,
-                    {protocol::OwnedBuffer(static_cast<std::size_t>(::score::crypto::ipc::kMaxPayloadBytes) + 1U,
-                                           0U)}});
+                    {protocol::OwnedBuffer(
+                        static_cast<std::size_t>(::score::crypto::ipc::kMaxResponsePayloadBytes) + 1U, 0U)}});
                 continue;
             }
             if (value.value() == kBlockedPayload)
@@ -726,7 +726,8 @@ TEST(MessagePassingAdapterIntegrationTest, OversizedRequestIsRejectedAndConnecti
     ASSERT_TRUE(created_client.has_value());
     auto client = std::move(created_client).value();
 
-    const std::string oversized_value(static_cast<std::size_t>(::score::crypto::ipc::kMaxPayloadBytes) + 256U, 'x');
+    const std::string oversized_value(static_cast<std::size_t>(::score::crypto::ipc::kMaxRequestPayloadBytes) + 256U,
+                                      'x');
     protocol::ControlRequest oversized_request{};
     oversized_request.data_node_id = 1U;
     oversized_request.operations.push_back(

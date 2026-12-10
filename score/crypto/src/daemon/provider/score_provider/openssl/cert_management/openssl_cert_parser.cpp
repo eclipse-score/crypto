@@ -16,6 +16,7 @@
 #include "score/crypto/src/daemon/common/algorithm_catalog.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/detail/openssl_algorithm_info.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/detail/openssl_cert_utils.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/openssl/detail/openssl_distinguished_name.hpp"
 
 #include <openssl/core_names.h>
 #include <openssl/err.h>
@@ -29,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace score::crypto::daemon::provider::score_provider::openssl
@@ -162,7 +164,16 @@ score::crypto::Expected<CertObject::Sptr, Error> BuildObject(X509* certificate,
     if (certificate == nullptr || bytes == nullptr || size == 0U)
         return score::crypto::make_unexpected(Error::kCertificateParsingFailed);
 
+    auto subject_dn = openssl_detail::ExtractDistinguishedName(X509_get_subject_name(certificate));
+    if (!subject_dn)
+        return score::crypto::make_unexpected(subject_dn.error());
+    auto issuer_dn = openssl_detail::ExtractDistinguishedName(X509_get_issuer_name(certificate));
+    if (!issuer_dn)
+        return score::crypto::make_unexpected(issuer_dn.error());
+
     Metadata metadata;
+    metadata.subject_dn = std::move(subject_dn.value());
+    metadata.issuer_dn = std::move(issuer_dn.value());
     metadata.subject_canonical = NameToString(X509_get_subject_name(certificate));
     metadata.issuer_canonical = NameToString(X509_get_issuer_name(certificate));
     if (metadata.subject_canonical.empty() || metadata.issuer_canonical.empty() ||

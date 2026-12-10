@@ -15,6 +15,7 @@
 
 #include "score/crypto/src/ipc/protocol/control_generated.h"
 #include "score/crypto/src/ipc/protocol/protocol_config.h"
+#include "score/crypto/types/distinguished_name.hpp"
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -23,9 +24,11 @@
 #include <cstdint>
 #include <limits>
 #include <new>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace score::crypto::ipc::protocol
 {
@@ -46,6 +49,104 @@ bool HasValidParameterVectors(const flatbuffers::Vector<fb::OperationParameter>*
                               const flatbuffers::Vector<flatbuffers::Offset<void>>* values) noexcept
 {
     return (types != nullptr) && (values != nullptr) && (types->size() == values->size());
+}
+
+/// @brief Encodes an ordered DN without interpreting OIDs, text, or DER.
+/// @note Content checks bound individual allocations; the final frame check also accounts for table overhead.
+score::crypto::Expected<flatbuffers::Offset<fb::DistinguishedName>, score::crypto::CryptoErrorCode>
+BuildDistinguishedName(const score::crypto::DistinguishedName& name, flatbuffers::FlatBufferBuilder& builder)
+{
+    std::vector<flatbuffers::Offset<fb::RelativeDistinguishedName>> rdns;
+    for (const auto& rdn : name.rdns)
+    {
+        if (rdn.empty())
+        {
+            return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
+        }
+        std::vector<flatbuffers::Offset<fb::DistinguishedNameAttribute>> attributes;
+        for (const auto& attribute : rdn)
+        {
+            if (attribute.oid.empty() || attribute.der_value.empty())
+            {
+                return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
+            }
+            // Subtract rather than sum untrusted lengths, avoiding overflow and oversized allocations.
+            std::size_t remaining = protocol_config::kMaxSerializedResponseBytes;
+            const auto consume = [&remaining](const std::size_t size) noexcept {
+                if (size > remaining)
+                {
+                    return false;
+                }
+                remaining -= size;
+                return true;
+            };
+            if (!consume(builder.GetSize()) || !consume(attribute.oid.size()) || !consume(attribute.der_value.size()) ||
+                (attribute.utf8_value.has_value() && !consume(attribute.utf8_value->size())))
+            {
+                return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInsufficientBufferSize);
+            }
+            const auto oid = builder.CreateString(attribute.oid);
+            flatbuffers::Offset<flatbuffers::String> utf8_value{};
+            if (attribute.utf8_value.has_value())
+            {
+                utf8_value = builder.CreateString(attribute.utf8_value.value());
+            }
+            const auto der_value = builder.CreateVector(attribute.der_value);
+            attributes.push_back(fb::CreateDistinguishedNameAttribute(builder, oid, utf8_value, der_value));
+            if (builder.GetSize() > protocol_config::kMaxSerializedResponseBytes)
+            {
+                return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInsufficientBufferSize);
+            }
+        }
+        const auto encoded_attributes = builder.CreateVector(attributes);
+        rdns.push_back(fb::CreateRelativeDistinguishedName(builder, encoded_attributes));
+        if (builder.GetSize() > protocol_config::kMaxSerializedResponseBytes)
+        {
+            return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInsufficientBufferSize);
+        }
+    }
+    const auto encoded_rdns = builder.CreateVector(rdns);
+    return fb::CreateDistinguishedName(builder, encoded_rdns);
+}
+
+/// @brief Validates required DN fields and copies all values into owned storage.
+score::crypto::Expected<score::crypto::DistinguishedName, score::crypto::CryptoErrorCode> ExtractDistinguishedName(
+    const fb::DistinguishedName& encoded)
+{
+    if (encoded.rdns() == nullptr)
+    {
+        return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
+    }
+    score::crypto::DistinguishedName name;
+    for (const auto* encoded_rdn : *encoded.rdns())
+    {
+        if ((encoded_rdn == nullptr) || (encoded_rdn->attributes() == nullptr) ||
+            (encoded_rdn->attributes()->size() == 0U))
+        {
+            return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
+        }
+        score::crypto::RelativeDistinguishedName rdn;
+        for (const auto* encoded_attribute : *encoded_rdn->attributes())
+        {
+            if ((encoded_attribute == nullptr) || (encoded_attribute->oid() == nullptr) ||
+                (encoded_attribute->oid()->size() == 0U) || (encoded_attribute->der_value() == nullptr) ||
+                (encoded_attribute->der_value()->size() == 0U))
+            {
+                return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
+            }
+            score::crypto::DistinguishedNameAttribute attribute;
+            attribute.oid.assign(encoded_attribute->oid()->data(), encoded_attribute->oid()->size());
+            if (const auto* utf8_value = encoded_attribute->utf8_value(); utf8_value != nullptr)
+            {
+                attribute.utf8_value = std::string{utf8_value->data(), utf8_value->size()};
+            }
+            const auto* der_value = encoded_attribute->der_value();
+            attribute.der_value.assign(der_value->begin(), der_value->end());
+            rdn.push_back(std::move(attribute));
+        }
+        name.rdns.push_back(std::move(rdn));
+    }
+    return name;
 }
 
 /// @brief Encodes typed request parameters into FlatBuffers type and value vectors.
@@ -195,6 +296,16 @@ score::crypto::Expected<EncodedParameterVectors, score::crypto::CryptoErrorCode>
             const auto data_offset = builder.CreateVector(buffer.data(), buffer.size());
             values.push_back(fb::CreateDataBufferInBand(builder, data_offset).o);
         }
+        else if (std::holds_alternative<score::crypto::DistinguishedName>(parameter))
+        {
+            auto name = BuildDistinguishedName(std::get<score::crypto::DistinguishedName>(parameter), builder);
+            if (!name.has_value())
+            {
+                return score::crypto::make_unexpected(name.error());
+            }
+            types.push_back(fb::OperationParameter::DistinguishedName);
+            values.push_back(name.value().Union());
+        }
         else
         {
             return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
@@ -280,6 +391,8 @@ score::crypto::Expected<common::RequestParameters, score::crypto::CryptoErrorCod
                                                         static_cast<common::ShmDirection>(shm->direction())});
                 break;
             }
+            // DistinguishedName is a response-only value, not a supported request parameter.
+            case fb::OperationParameter::DistinguishedName:
             case fb::OperationParameter::NONE:
             default:
                 return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
@@ -348,6 +461,16 @@ score::crypto::Expected<common::ResponseParameters, score::crypto::CryptoErrorCo
                     return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInvalidFormat);
                 }
                 parameters.emplace_back(common::OwnedBuffer{buffer->begin(), buffer->end()});
+                break;
+            }
+            case fb::OperationParameter::DistinguishedName:
+            {
+                auto name = ExtractDistinguishedName(*static_cast<const fb::DistinguishedName*>(value));
+                if (!name.has_value())
+                {
+                    return score::crypto::make_unexpected(name.error());
+                }
+                parameters.emplace_back(std::move(name.value()));
                 break;
             }
             // DataShm will not be part of Response.
@@ -420,7 +543,7 @@ score::crypto::Expected<std::vector<std::uint8_t>, score::crypto::CryptoErrorCod
             builder, request.request_id, request.client_id, execution_policy, request.data_node_id, timeout_ms);
         const auto root = fb::CreateControlRequest(builder, meta_data, operations);
         builder.FinishSizePrefixed(root, fb::ControlRequestIdentifier());
-        if (builder.GetSize() > protocol_config::kMaxSerializedBytes)
+        if (builder.GetSize() > protocol_config::kMaxSerializedRequestBytes)
         {
             return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInsufficientBufferSize);
         }
@@ -466,7 +589,7 @@ score::crypto::Expected<std::vector<std::uint8_t>, score::crypto::CryptoErrorCod
         const auto operations_vector = builder.CreateVector(operations);
         const auto root = fb::CreateControlResponse(builder, response.request_id, operations_vector);
         builder.FinishSizePrefixed(root, fb::ControlRequestIdentifier());
-        if (builder.GetSize() > protocol_config::kMaxSerializedBytes)
+        if (builder.GetSize() > protocol_config::kMaxSerializedResponseBytes)
         {
             return score::crypto::make_unexpected(score::crypto::CryptoErrorCode::kInsufficientBufferSize);
         }

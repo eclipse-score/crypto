@@ -28,6 +28,7 @@ cc_library(
     deps = [
         "//score/crypto/common:crypto_common",
         "//score/crypto/types:types",
+        "//score/crypto/types:distinguished_name",
         "//score/crypto/src/common:common_types",
         "@score_baselibs//score/result",
     ],

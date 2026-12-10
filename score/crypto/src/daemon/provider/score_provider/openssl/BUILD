@@ -86,10 +86,28 @@ cc_library(
 )
 
 cc_library(
+    name = "openssl_distinguished_name",
+    srcs = ["detail/openssl_distinguished_name.cpp"],
+    hdrs = ["detail/openssl_distinguished_name.hpp"],
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = ["//score/crypto/src/daemon/provider:__subpackages__"],
+    deps = [
+        "//score/crypto/src/common:common_types",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/types:distinguished_name",
+        "@score_openssl//:openssl",
+    ],
+)
+
+cc_library(
     name = "openssl_cert_parser_library",
     srcs = ["cert_management/openssl_cert_parser.cpp"],
     implementation_deps = [
         ":openssl_cert_utils",
+        ":openssl_distinguished_name",
         "@score_openssl//:openssl",
         ":openssl_detail_headers",
         "//score/crypto/src/daemon/common:algorithm_catalog",
@@ -118,7 +136,9 @@ cc_test(
     deps = [
         ":openssl_cert_management_headers",
         ":openssl_cert_parser_library",
+        ":openssl_distinguished_name",
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
+        "//score/crypto/types:distinguished_name",
         "@score_openssl//:openssl",
         "@googletest//:gtest_main",
     ],
