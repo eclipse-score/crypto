@@ -23,8 +23,8 @@ cc_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//score/crypto/src/daemon/common",
-        "//score/crypto/src/daemon/config",
         "//score/crypto/src/daemon/common/context:context_node",
+        "//score/crypto/src/daemon/config",
         "//score/crypto/src/daemon/provider/handler:crypto_handler_factory_headers",
     ],
 )
@@ -79,5 +79,21 @@ cc_test(
         "//score/crypto/src/daemon/provider:provider_headers",
         "//score/crypto/src/daemon/provider:provider_manager",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "provider_manager_factory_unit_test",
+    srcs = ["src/provider_manager_factory_test.cpp"],
+    target_compatible_with = select({
+        "//score/crypto/src/backend:pkcs11_backend_enabled": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        ":provider_manager_factory",
+        "//score/crypto/src/daemon/config",
+        "//score/crypto/src/daemon/config:flatbuffer_config_parser",
+        "@googletest//:gtest_main",
+        "@score_baselibs//score/flatbuffers:flatbufferscpp",
     ],
 )
