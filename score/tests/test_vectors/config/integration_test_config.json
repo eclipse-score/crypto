@@ -525,6 +525,19 @@
         "deployment_path": "/opt/crypto/etc/integration_exclusive_slot.kv",
         "deployment_format": "kv",
         "integrity_policy": "disabled"
+      },
+      {
+        "slot_name": "integration_conditional_slot",
+        "storage_backend": "DEFAULT",
+        "allowed_uids": [
+          0
+        ],
+        "allowed_write_uids": [
+          0
+        ],
+        "deployment_path": "/opt/crypto/etc/integration_conditional_slot.kv",
+        "deployment_format": "kv",
+        "integrity_policy": "disabled"
       }
     ],
     "trust_store_entries": [
@@ -617,6 +630,24 @@
         ],
         "deployment_path": "/opt/crypto/etc/integration_mutable_trust_store_state.kv",
         "deployment_format": "kv"
+      },
+      {
+        "store_name": "integration_conditional_trust_store",
+        "members": [
+          {
+            "slot_name": "integration_conditional_slot",
+            "kind": "kConditionalExternal"
+          }
+        ],
+        "conditional_slot_init": "kDisableUntilAccepted",
+        "allowed_uids": [
+          0
+        ],
+        "allowed_write_uids": [
+          0
+        ],
+        "deployment_path": "/opt/crypto/etc/integration_conditional_trust_store_state.kv",
+        "deployment_format": "kv"
       }
     ],
     "app_cert_slot_mappings": [
@@ -644,6 +675,11 @@
         "uid": 1000,
         "app_resource_id": "device_cert",
         "slot_name": "integration_device_cert"
+      },
+      {
+        "uid": 0,
+        "app_resource_id": "conditional_slot",
+        "slot_name": "integration_conditional_slot"
       }
     ],
     "app_trust_store_mappings": [
@@ -696,6 +732,11 @@
         "uid": 1000,
         "app_resource_id": "mutable_trust_store",
         "trust_store_name": "integration_mutable_trust_store"
+      },
+      {
+        "uid": 0,
+        "app_resource_id": "conditional_trust_store",
+        "trust_store_name": "integration_conditional_trust_store"
       }
     ]
   }

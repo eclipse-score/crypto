@@ -127,6 +127,7 @@ class CertificateVerificationIntegrationTest : public ::testing::Test
     score::crypto::CryptoResourceId m_intermediate_trust_store{};
 };
 
+// A revocation check or coverage policy outside its enumeration is refused.
 TEST_F(CertificateVerificationIntegrationTest, RejectsInvalidRevocationPolicies)
 {
     auto verification = CreateVerificationContext();
@@ -141,6 +142,13 @@ TEST_F(CertificateVerificationIntegrationTest, RejectsInvalidRevocationPolicies)
 
 TEST_F(CertificateVerificationIntegrationTest, MissingCrlCoverageFollowsCoveragePolicy)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_fail_closed, comp_req__crypto__cert_best_effort");
+    RecordProperty("Description",
+                   "Without a CRL for the chain, a CRL check reports kRevocationStatusUnavailable under fail-closed "
+                   "coverage and kValid under best-effort coverage.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     const auto chain_bytes = ReadFile(VectorPath("certificate/pki_chain/leaf.chain.pem"));
     ASSERT_FALSE(chain_bytes.empty());
     auto parsed = m_management->ParseCertificates(
@@ -195,6 +203,13 @@ TEST_F(CertificateVerificationIntegrationTest, MissingCrlCoverageFollowsCoverage
 
 TEST_F(CertificateVerificationIntegrationTest, VerifiesSelfSignedRootAgainstTrustStore)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_path, comp_req__crypto__cert_verified_chain");
+    RecordProperty("Description",
+                   "A self-signed root that is a member of the bound trust store verifies as kValid with a verified "
+                   "chain of one certificate.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto root = ParseCertificate("certificate/pki_chain/root_ca.pem");
     ASSERT_TRUE(root.has_value());
 
@@ -215,6 +230,13 @@ TEST_F(CertificateVerificationIntegrationTest, VerifiesSelfSignedRootAgainstTrus
 
 TEST_F(CertificateVerificationIntegrationTest, BuildsLeafIntermediateRootChainFromMultipleAnchors)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_path, comp_req__crypto__cert_verified_chain");
+    RecordProperty("Description",
+                   "A presented leaf, intermediate and root chain verifies as kValid against a trust store holding "
+                   "the root and the intermediate, with a verified chain of three certificates.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto trust_store = m_context->GetTrustStoreObject(m_full_trust_store);
     ASSERT_TRUE(trust_store.has_value());
     ASSERT_EQ((*trust_store)->GetMembers().size(), 2U);
@@ -247,6 +269,7 @@ TEST_F(CertificateVerificationIntegrationTest, BuildsLeafIntermediateRootChainFr
     ASSERT_EQ(*chain_length, 3U);
 }
 
+// A verification still succeeds after the caller releases the certificate resource it set.
 TEST_F(CertificateVerificationIntegrationTest, RetainsCertificateAfterInputGuardRelease)
 {
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
@@ -265,6 +288,13 @@ TEST_F(CertificateVerificationIntegrationTest, RetainsCertificateAfterInputGuard
 
 TEST_F(CertificateVerificationIntegrationTest, ExportsVerifiedChainAndIndividualCertificate)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verified_chain");
+    RecordProperty("Description",
+                   "After a kValid result the verified chain is exported in PEM and one of its certificates in DER; "
+                   "the chain parses back into three certificates and the certificate into one.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     const auto chain_bytes = ReadFile(VectorPath("certificate/pki_chain/leaf.chain.pem"));
     ASSERT_FALSE(chain_bytes.empty());
     auto parsed = m_management->ParseCertificates(
@@ -315,6 +345,13 @@ TEST_F(CertificateVerificationIntegrationTest, ExportsVerifiedChainAndIndividual
 
 TEST_F(CertificateVerificationIntegrationTest, BuildsMissingIntermediateFromUntrustedCertificates)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_path");
+    RecordProperty("Description",
+                   "A leaf verifies as kValid against a root trust store when the intermediate is given as an "
+                   "untrusted certificate.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     auto intermediate = ParseCertificate("certificate/pki_chain/intermediate_ca.pem");
     ASSERT_TRUE(leaf.has_value());
@@ -337,6 +374,13 @@ TEST_F(CertificateVerificationIntegrationTest, BuildsMissingIntermediateFromUntr
 
 TEST_F(CertificateVerificationIntegrationTest, VerifiesLeafAgainstStandaloneIntermediateAnchor)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_path, comp_req__crypto__cert_anchor_terminated");
+    RecordProperty("Description",
+                   "A leaf verifies as kValid against an intermediate given as the only trusted certificate, with a "
+                   "verified chain of two certificates.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     auto intermediate = ParseCertificate("certificate/pki_chain/intermediate_ca.pem");
     ASSERT_TRUE(leaf.has_value());
@@ -362,6 +406,13 @@ TEST_F(CertificateVerificationIntegrationTest, VerifiesLeafAgainstStandaloneInte
 
 TEST_F(CertificateVerificationIntegrationTest, RootRequiredBuildsThroughIntermediateInMixedTrustStore)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_root_required");
+    RecordProperty("Description",
+                   "With a root required, a leaf verifies through the intermediate to the root of a trust store "
+                   "holding both, with a verified chain of three certificates.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     ASSERT_TRUE(leaf.has_value());
 
@@ -383,6 +434,13 @@ TEST_F(CertificateVerificationIntegrationTest, RootRequiredBuildsThroughIntermed
 
 TEST_F(CertificateVerificationIntegrationTest, TrustStoreTerminatedStopsAtIntermediateInMixedTrustStore)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_anchor_terminated");
+    RecordProperty("Description",
+                   "With termination at a trust anchor, a leaf verifies against a trust store holding the root and "
+                   "the intermediate with a verified chain that ends at the intermediate.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     ASSERT_TRUE(leaf.has_value());
 
@@ -404,6 +462,13 @@ TEST_F(CertificateVerificationIntegrationTest, TrustStoreTerminatedStopsAtInterm
 
 TEST_F(CertificateVerificationIntegrationTest, CombinesTrustStoreAndExplicitTrustedCertificates)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_path");
+    RecordProperty("Description",
+                   "A leaf verifies as kValid through an intermediate from the bound trust store to a root given as a "
+                   "trusted certificate.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     auto root = ParseCertificate("certificate/pki_chain/root_ca.pem");
     ASSERT_TRUE(leaf.has_value());
@@ -432,6 +497,13 @@ TEST_F(CertificateVerificationIntegrationTest, CombinesTrustStoreAndExplicitTrus
 
 TEST_F(CertificateVerificationIntegrationTest, RejectsLeafWhenIntermediateIsMissing)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_result");
+    RecordProperty("Description",
+                   "A leaf whose intermediate is not available is reported as kChainIncomplete, as a result and not "
+                   "as an error.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     ASSERT_TRUE(leaf.has_value());
     auto verification = CreateVerificationContext();
@@ -446,6 +518,13 @@ TEST_F(CertificateVerificationIntegrationTest, RejectsLeafWhenIntermediateIsMiss
 
 TEST_F(CertificateVerificationIntegrationTest, TrustStoreTerminatedAcceptsTrustedIntermediate)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_anchor_terminated");
+    RecordProperty("Description",
+                   "With termination at a trust anchor, a leaf verifies as kValid against a trust store holding only "
+                   "its intermediate.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     ASSERT_TRUE(leaf.has_value());
 
@@ -467,6 +546,13 @@ TEST_F(CertificateVerificationIntegrationTest, TrustStoreTerminatedAcceptsTruste
 
 TEST_F(CertificateVerificationIntegrationTest, RootRequiredRejectsTrustedIntermediateAsTerminal)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_root_required, comp_req__crypto__cert_verify_result");
+    RecordProperty("Description",
+                   "With a root required, a leaf is reported as kChainIncomplete against a trust store holding only "
+                   "its intermediate.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     ASSERT_TRUE(leaf.has_value());
     auto verification = CreateVerificationContext();
@@ -483,6 +569,13 @@ TEST_F(CertificateVerificationIntegrationTest, RootRequiredRejectsTrustedInterme
 
 TEST_F(CertificateVerificationIntegrationTest, RejectsRevokedLeafWithIntermediateCrl)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revoked, comp_req__crypto__cert_revocation_sources");
+    RecordProperty("Description",
+                   "A leaf revoked by its intermediate's CRL is reported as kRevoked under a CRL check, and the CRL "
+                   "used is reported with the intermediate as its issuer.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     auto intermediate = ParseCertificate("certificate/pki_chain/intermediate_ca.pem");
     ASSERT_TRUE(leaf.has_value());
@@ -520,6 +613,13 @@ TEST_F(CertificateVerificationIntegrationTest, RejectsRevokedLeafWithIntermediat
 
 TEST_F(CertificateVerificationIntegrationTest, StandaloneAnchorAndVerificationTimeAreIndependentOfTrustStore)
 {
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_time");
+    RecordProperty("Description",
+                   "A leaf is reported as kNotYetValid when the requested verification time is before its validity "
+                   "period.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     auto leaf = ParseCertificate("certificate/pki_chain/leaf.pem");
     auto intermediate = ParseCertificate("certificate/pki_chain/intermediate_ca.pem");
     auto root = ParseCertificate("certificate/pki_chain/root_ca.pem");
@@ -752,6 +852,7 @@ void RunConcurrentVerificationWorker(std::size_t worker_index, VerificationWorke
     }
 }
 
+// Verifications run from several clients at once each keep their own results.
 TEST_F(CertificateVerificationIntegrationTest, ConcurrentVerificationsKeepPerThreadResults)
 {
     CloseClient();
