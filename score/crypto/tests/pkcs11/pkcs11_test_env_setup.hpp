@@ -21,13 +21,13 @@
 #ifndef SCORE_CRYPTO_TESTS_PKCS11_PKCS11_TEST_ENV_SETUP_HPP
 #define SCORE_CRYPTO_TESTS_PKCS11_PKCS11_TEST_ENV_SETUP_HPP
 
+#include <unistd.h>
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
-#include <unistd.h>
 
 #include <gtest/gtest.h>
 
@@ -47,8 +47,8 @@ namespace tests::pkcs11::env
 inline std::string UniqueTestDirectory(std::string_view prefix)
 {
     static std::atomic<unsigned int> s_test_counter{0U};
-    const std::string dir_name = std::string(prefix) + "_" + std::to_string(::getpid()) + "_" +
-                                 std::to_string(++s_test_counter);
+    const std::string dir_name =
+        std::string(prefix) + "_" + std::to_string(::getpid()) + "_" + std::to_string(++s_test_counter);
     return ::tests::utility::TempDirectory(dir_name).string();
 }
 

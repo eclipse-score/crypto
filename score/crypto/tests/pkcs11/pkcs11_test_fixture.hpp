@@ -64,11 +64,26 @@ class Pkcs11TestFixture : public ::testing::Test
     static constexpr const char* kDefaultProviderName = "PKCS11_TEST";
     static constexpr uint16_t kDefaultProviderId = 1U;
 
-    [[nodiscard]] static const char* GetTokenLabel() noexcept { return kDefaultTokenLabel; }
-    [[nodiscard]] static const char* GetUserPin() noexcept { return kDefaultUserPin; }
-    [[nodiscard]] static const char* GetSoPin() noexcept { return kDefaultSoPin; }
-    [[nodiscard]] static const char* GetProviderName() noexcept { return kDefaultProviderName; }
-    [[nodiscard]] static uint16_t GetProviderId() noexcept { return kDefaultProviderId; }
+    [[nodiscard]] static const char* GetTokenLabel() noexcept
+    {
+        return kDefaultTokenLabel;
+    }
+    [[nodiscard]] static const char* GetUserPin() noexcept
+    {
+        return kDefaultUserPin;
+    }
+    [[nodiscard]] static const char* GetSoPin() noexcept
+    {
+        return kDefaultSoPin;
+    }
+    [[nodiscard]] static const char* GetProviderName() noexcept
+    {
+        return kDefaultProviderName;
+    }
+    [[nodiscard]] static uint16_t GetProviderId() noexcept
+    {
+        return kDefaultProviderId;
+    }
 
     // -------------------------------------------------------------------------
     // Public helpers callable from derived test bodies
@@ -205,10 +220,8 @@ class Pkcs11TestFixture : public ::testing::Test
             auto* so_pin = reinterpret_cast<CK_UTF8CHAR_PTR>(const_cast<char*>(kDefaultSoPin));
             auto so_pin_len = static_cast<CK_ULONG>(std::strlen(kDefaultSoPin));
 
-            rv = function_list->C_InitToken(slot_id,
-                                            so_pin,
-                                            so_pin_len,
-                                            reinterpret_cast<CK_UTF8CHAR_PTR>(const_cast<char*>(label.c_str())));
+            rv = function_list->C_InitToken(
+                slot_id, so_pin, so_pin_len, reinterpret_cast<CK_UTF8CHAR_PTR>(const_cast<char*>(label.c_str())));
             ASSERT_EQ(rv, CKR_OK) << "C_InitToken failed: " << rv;
 
             // After InitToken a provider may re-assign or expose the initialized slot.
