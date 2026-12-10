@@ -30,5 +30,5 @@ between the client library and the daemon process.
 
    requirements/index
    architecture/index
-   ../protocol/docs/index
-   ../message_passing_adapter/docs/index
+   protocol/index
+   message_passing_adapter/index
