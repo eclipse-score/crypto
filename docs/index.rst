@@ -32,10 +32,10 @@ planning, and analyses.
 .. toctree::
    :maxdepth: 1
 
-   docs/features/index
+   features/index
 
 .. needtable::
-   :filter: docname is not None and docname.startswith("docs/features/")
+   :filter: docname is not None and docname.startswith("features/")
    :style: table
    :types: document
    :columns: title;id;safety;security;status
@@ -51,11 +51,11 @@ security management, and verification report.
 .. toctree::
    :maxdepth: 1
 
-   docs/module/index
-   docs/verification_report/module_verification_report
+   module/index
+   verification_report/module_verification_report
 
 .. needtable::
-   :filter: docname is not None and docname.startswith(("docs/module/", "docs/verification_report/"))
+   :filter: docname is not None and docname.startswith(("module/", "verification_report/"))
    :style: table
    :types: document
    :columns: title;id;safety;security;status
@@ -71,7 +71,7 @@ and analyses for the individual components of the Crypto module.
 .. toctree::
    :maxdepth: 1
 
-   docs/components/index
+   components/index
 
 .. needtable::
    :filter: docname is not None and docname.startswith("crypto/components/")
