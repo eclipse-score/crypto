@@ -49,10 +49,25 @@ certificate/
 │   ├── ml_dsa_87.pem,   ml_dsa_87_slot.kv
 │   └── private/
 │
-└── pki_chain/                 # Future: root → intermediate → leaf + OCSP
+└── pki_chain/                 # Three-level RSA-2048 PKI — chain and CRL verification tests
     ├── manifest.json
+    ├── root_ca.pem            # Root CA  (CN=Test-Root-CA)
+    ├── root_ca_slot.kv
+    ├── root_ca.crl.pem        # CRL issued by root_ca, revokes intermediate_ca
+    ├── root_ca.crl.der
+    ├── intermediate_ca.pem    # Intermediate CA, signed by root_ca
+    ├── intermediate_ca_slot.kv
+    ├── intermediate_ca.chain.pem # Intermediate + root CA bundle
+    ├── intermediate_ca.crl.pem # CRL issued by intermediate_ca, revokes leaf
+    ├── intermediate_ca.crl.der
+    ├── leaf.pem               # End-entity, signed by intermediate_ca
+    ├── leaf.der
+    ├── leaf.chain.pem         # Leaf + intermediate + root CA bundle
+    ├── leaf_slot.kv
+    ├── ocsp_signer.pem        # OCSP signing certificate, signed by root_ca
+    ├── ocsp_signer_slot.kv
     ├── ocsp_signer.ext.conf   # Extension config for the OCSP signing cert
-    └── private/
+    └── private/               # NOT committed — local keys only
 ```
 
 Private keys live under each folder's `private/` directory and are ignored by
@@ -92,11 +107,24 @@ Associated artifacts: `certificate.crl.pem/.der` (CRL revoking `certificate_leaf
 
 PQC support requires OpenSSL ≥ 3.5.
 
-### `pki_chain/` (future)
+### `pki_chain/`
 
-Three-level PKI for chain-verification and OCSP tests. No certificates are
-committed yet. Generate in the order listed in `pki_chain/manifest.json`
-under `_generation_order`.
+Three-level PKI for chain-verification and revocation tests, used by the
+certificate verification integration test.
+
+| Name | Algorithm | Role | Purpose |
+|------|-----------|------|---------|
+| `root_ca` | RSA-2048 | Root CA (self-signed) | Trust anchor of the chain; issues `intermediate_ca`, `ocsp_signer` and the root CRL |
+| `intermediate_ca` | RSA-2048 | Intermediate CA, issued by `root_ca` | Middle of the chain; trust anchor for paths that end at an intermediate; issues `leaf` and the intermediate CRL |
+| `leaf` | RSA-2048 | End-entity, issued by `intermediate_ca` | Certificate to verify; revoked by the intermediate CRL |
+| `ocsp_signer` | RSA-2048 | End-entity, issued by `root_ca` | OCSP response signing (`extendedKeyUsage = OCSPSigning`) |
+
+Associated artifacts: `root_ca.crl.pem/.der` (CRL revoking `intermediate_ca`),
+`intermediate_ca.crl.pem/.der` (CRL revoking `leaf`), `intermediate_ca.chain.pem`
+(intermediate + root bundle), `leaf.chain.pem` (leaf + intermediate + root bundle).
+OCSP requests and responses are not committed; `ocsp-req` and `ocsp-resp`
+generate them. Regenerate the folder in the order listed under
+`_generation_order` in `pki_chain/manifest.json`.
 
 ---
 
@@ -162,7 +190,7 @@ python3 score/tests/test_vectors/certificate/generate_certificates.py \
   generate certificate_leaf --cert-format both \
   --manifest score/tests/test_vectors/certificate/basic/manifest.json
 
-# Generate an OCSP request for the pki_chain leaf (once certs exist):
+# Generate an OCSP request for the pki_chain leaf:
 python3 score/tests/test_vectors/certificate/generate_certificates.py \
   ocsp-req leaf \
   --manifest score/tests/test_vectors/certificate/pki_chain/manifest.json

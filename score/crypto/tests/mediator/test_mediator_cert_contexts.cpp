@@ -108,6 +108,14 @@ class CertContextMediatorTest : public ::testing::Test
 
 TEST_F(CertContextMediatorTest, CertManagementContextIsCreatedThroughTheMediator)
 {
+    RecordProperty("PartiallyVerifies",
+                   "comp_req__crypto_mediator__context_factory, comp_req__crypto_mediator__registration");
+    RecordProperty("Description",
+                   "A CERT:MANAGEMENT context is created through the mediator by the factory that the certificate "
+                   "management module registers, and its context node id is returned.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     const auto response = CreateContext(common::context_types::kCertManagement);
 
     ASSERT_EQ(response.result, control_plane::protocol::OPERATION_RESULT_SUCCESS);
@@ -116,6 +124,14 @@ TEST_F(CertContextMediatorTest, CertManagementContextIsCreatedThroughTheMediator
 
 TEST_F(CertContextMediatorTest, CertVerificationContextIsCreatedThroughTheMediator)
 {
+    RecordProperty("PartiallyVerifies",
+                   "comp_req__crypto_mediator__context_factory, comp_req__crypto_mediator__registration");
+    RecordProperty("Description",
+                   "A CERT:VERIFICATION context is created through the mediator by the factory that the certificate "
+                   "management module registers, and its context node id is returned.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
     const auto response = CreateContext(common::context_types::kCertVerification);
 
     ASSERT_EQ(response.result, control_plane::protocol::OPERATION_RESULT_SUCCESS);

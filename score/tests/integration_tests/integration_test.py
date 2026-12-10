@@ -306,7 +306,7 @@ class TestCryptoDaemon:
     def test_score_cert_management_write_access_control(
         self, request: pytest.FixtureRequest, target: Target, target_os: str, install_dir: str
     ):
-        """Run the denied certificate-slot write test as UID 1000."""
+        """Run the denied certificate-slot and trust-store write tests as UID 1000."""
         if not request.config.getoption("--openssl-backend-enabled"):
             pytest.skip("Certificate integration tests require the OpenSSL backend")
         if target_os == "QNX":
@@ -318,7 +318,8 @@ class TestCryptoDaemon:
             f"TEST_VECTORS_DIR={install_dir}/share/test_vectors "
             f"{install_dir}/bin/score_cert_management_integration_test "
             "--gtest_color=no "
-            "--gtest_filter=CertificateManagementIntegrationTest.RejectsCertificateSlotWriteWithoutPermission"
+            "--gtest_filter=CertificateManagementIntegrationTest.RejectsCertificateSlotWriteWithoutPermission:"
+            "CertificateManagementIntegrationTest.RejectsTrustStoreChangeWithoutPermission"
         )
         exit_code, output = target.execute(command)
         output_str = output.decode()

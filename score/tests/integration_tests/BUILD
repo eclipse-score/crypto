@@ -248,6 +248,7 @@ cc_binary(
     }),
     data = [
         "//score/tests/test_vectors/certificate:basic",
+        "//score/tests/test_vectors/certificate:pki_chain",
         "//score/tests/test_vectors/config:integration_test_config",
     ],
     deps = [
