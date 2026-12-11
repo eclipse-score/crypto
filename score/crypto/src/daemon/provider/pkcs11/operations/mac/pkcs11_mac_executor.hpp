@@ -23,6 +23,7 @@
 #include <pkcs11.h>
 
 #include <cstddef>
+#include <cstdint>
 
 namespace score::crypto::daemon::provider::pkcs11
 {
@@ -33,7 +34,7 @@ class Pkcs11Module;
 ///        PKCS#11 C_Sign* / C_Verify* calls.
 ///
 /// ### Operation mapping
-///   MAC_INIT    → C_SignInit  (eagerly, moves to STREAM_ACTIVE)
+///   MAC_INIT    → C_SignInit, moves to STREAM_INITIALIZED
 ///   MAC_UPDATE  → C_SignUpdate
 ///   MAC_FINALIZE → C_SignFinal  (returns MAC bytes)
 ///   MAC_VERIFY  → C_SignFinal  + constant-time compare with expected tag
@@ -52,18 +53,21 @@ class Pkcs11Module;
 ///   either a dual-context approach or deferred init.
 ///
 ///   ExecuteVerifyInit / ExecuteVerifyFinal are provided as first-class
-///   wrappers for the direct-verify (STREAM_INITIALIZED → MAC_VERIFY) path and
-///   future dual-context support.
+///   wrappers for contexts created in verify mode and future dual-context support.
 ///
 /// ### C_SignInit placement
-///   C_SignInit is NOT called in InitializeContext(); it is deferred to the
-///   first MAC_UPDATE (or MAC_INIT if called explicitly).  All PKCS#11
-///   dispatch lives inside this executor.
+///   InitializeContext() makes no token call and leaves the context IDLE.
+///   MAC_INIT calls C_SignInit or C_VerifyInit, so a key the token refuses fails on MAC_INIT.
+///   STREAM_INITIALIZED and STREAM_ACTIVE both hold a token operation, and MAC_SS is accepted only in IDLE.
+///   All PKCS#11 dispatch lives inside this executor.
 class Pkcs11MacExecutor final
 {
   public:
     /// @brief Construct executor with a reference to the initialised PKCS#11 module.
     explicit Pkcs11MacExecutor(const Pkcs11Module& module) noexcept;
+
+    /// @brief Construct executor over an explicit function list, for tests that stub the token.
+    explicit Pkcs11MacExecutor(CK_FUNCTION_LIST& function_list) noexcept;
 
     ~Pkcs11MacExecutor() = default;
 
@@ -90,8 +94,11 @@ class Pkcs11MacExecutor final
     ///
     /// For the sign path (kGenerate), calls C_SignFinal with a dummy buffer.
     /// For the verify path (kVerify), calls C_VerifyFinal with a dummy tag.
-    /// Safe to call when no operation is active (error ignored).
-    void Abort(CK_SESSION_HANDLE session, score::crypto::OperationMode operation_mode) noexcept;
+    /// @return Success when the session holds no operation afterwards, including when none was active.
+    ///         Otherwise the mapped PKCS#11 error of a failure that may leave the operation open.
+    [[nodiscard]] Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Abort(
+        CK_SESSION_HANDLE session,
+        score::crypto::OperationMode operation_mode) noexcept;
 
   private:
     /// @brief Validate a streaming action against the current state.
@@ -100,17 +107,12 @@ class Pkcs11MacExecutor final
                              common::StreamOperationState currentState,
                              common::StreamOperationState& nextState) noexcept;
 
-    /// @brief Call C_SignInit or C_VerifyInit depending on use_verify.
-    ///        Calls C_SignInit when STREAM_INITIALIZED (deferred init from InitializeContext);
-    ///        no-op when STREAM_ACTIVE (already initialised via MAC_INIT).
-    [[nodiscard]] Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> EnsureInitialized(
-        CK_SESSION_HANDLE session,
-        CK_MECHANISM& mechanism,
-        CK_OBJECT_HANDLE key_object,
-        bool use_verify,
-        common::StreamOperationState currentState) noexcept;
-
     // --- Per-action dispatch helpers (called from Execute) ---------------------
+
+    /// @brief State after a token call failed in UPDATE, FINALIZE or VERIFY.
+    /// @return IDLE when Abort() confirms no operation is left, otherwise @p currentState.
+    [[nodiscard]] common::StreamOperationState EndFailedOperation(Pkcs11MacExecutionContext& ctx,
+                                                                  common::StreamOperationState currentState) noexcept;
 
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleInit(
         Pkcs11MacExecutionContext& ctx,
@@ -142,14 +144,17 @@ class Pkcs11MacExecutor final
     [[nodiscard]] Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteSignInit(CK_SESSION_HANDLE session, CK_MECHANISM& mechanism, CK_OBJECT_HANDLE key_object) noexcept;
 
-    /// @brief Call C_SignUpdate with data from request[0].
+    /// @brief Call C_SignUpdate with @p data.
+    ///        An empty chunk makes no token call.
     [[nodiscard]] Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> ExecuteSignUpdate(
         CK_SESSION_HANDLE session,
-        common::RequestParameters& request) noexcept;
+        score::cpp::span<const std::uint8_t> data) noexcept;
 
-    /// @brief Call C_SignFinal, writing output to request[0].
-    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
-    ExecuteSignFinal(CK_SESSION_HANDLE session, std::size_t mac_size, common::RequestParameters& request) noexcept;
+    /// @brief Call C_SignFinal, writing the tag to @p tag.
+    /// @pre @p tag holds at least the MAC size.
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> ExecuteSignFinal(
+        CK_SESSION_HANDLE session,
+        score::cpp::span<std::uint8_t> tag) noexcept;
 
     /// @brief Perform a complete single-shot sign: C_SignInit + C_SignUpdate + C_SignFinal.
     ///        Data buffer in request[0], output in request[1].
@@ -161,32 +166,30 @@ class Pkcs11MacExecutor final
                           common::RequestParameters& request) noexcept;
 
     /// @brief Compute MAC over streamed data and compare with expected tag (constant-time).
-    ///        MAC_VERIFY always receives exactly one parameter: the expected tag.
-    ///        When need_init is true (STREAM_INITIALIZED), C_SignInit is called first
-    ///        (HMAC of empty data); when false (STREAM_ACTIVE), data was already
-    ///        fed via C_SignUpdate — this call finalises and compares.
+    ///        MAC_INIT starts the C_Sign* operation.
+    ///        This call finalises it and compares the tag.
+    /// @pre @p expected_tag holds exactly @p mac_size bytes.
+    /// @return A bool verdict, or kAlgorithmExecutionFailed when C_SignFinal fails or returns a tag of another size.
     ///
     ///        NOTE: requires CKA_SIGN=true.  For keys with CKA_SIGN=false /
     ///        CKA_VERIFY=true use ExecuteVerifyFinal() after a C_VerifyInit +
     ///        C_VerifyUpdate chain.  See TODO in pkcs11_mac_executor.cpp.
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteSignVerify(CK_SESSION_HANDLE session,
-                      CK_MECHANISM& mechanism,
-                      CK_OBJECT_HANDLE key_object,
                       std::size_t mac_size,
-                      bool need_init,
-                      common::RequestParameters& request) noexcept;
+                      score::cpp::span<const std::uint8_t> expected_tag) noexcept;
 
     /// @brief Call C_VerifyInit(session, mechanism, key_object).
     ///        Use when the key has CKA_VERIFY=true.
     [[nodiscard]] Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteVerifyInit(CK_SESSION_HANDLE session, CK_MECHANISM& mechanism, CK_OBJECT_HANDLE key_object) noexcept;
 
-    /// @brief Call C_VerifyUpdate with data from request[0].
+    /// @brief Call C_VerifyUpdate with @p data.
+    ///        An empty chunk makes no token call.
     ///        Symmetric counterpart of ExecuteSignUpdate for the verify path.
     [[nodiscard]] Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> ExecuteVerifyUpdate(
         CK_SESSION_HANDLE session,
-        common::RequestParameters& request) noexcept;
+        score::cpp::span<const std::uint8_t> data) noexcept;
 
     /// @brief Call C_VerifyFinal with the expected tag.
     ///        Returns ResponseParameters{uint64: 1=match, 0=mismatch}.
@@ -204,7 +207,6 @@ class Pkcs11MacExecutor final
                             std::size_t mac_size,
                             common::RequestParameters& request) noexcept;
 
-    const Pkcs11Module& m_module;
     CK_FUNCTION_LIST* m_functionList;
 };
 

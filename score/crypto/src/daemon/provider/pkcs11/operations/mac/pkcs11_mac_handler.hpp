@@ -50,8 +50,8 @@ class Pkcs11Provider;
 /// CKA_SIGN=false / CKA_VERIFY=true on the verify path.
 ///
 /// Key binding is handled inside InitializeContext(): the daemon opaque_id is resolved
-/// to CK_OBJECT_HANDLE via Pkcs11KeyStore; C_SignInit / C_VerifyInit are deferred to the
-/// executor and called lazily before the first data operation.
+/// to CK_OBJECT_HANDLE via Pkcs11KeyStore.
+/// The executor calls C_SignInit / C_VerifyInit on MAC_INIT.
 ///
 /// Each instance owns a dedicated PKCS#11 session (ReadOnly/User tier) acquired
 /// at construction via the provider's session pool.  The session is returned on
