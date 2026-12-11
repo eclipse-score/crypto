@@ -58,8 +58,8 @@ scoped model.
    :maxdepth: 1
    :caption: Daemon Subcomponents
 
-   ../../../../score/crypto/src/daemon/cert_management/docs/index
-   ../../../../score/crypto/src/daemon/mediator/docs/index
-   ../../../../score/crypto/src/daemon/data_manager/docs/index
-   ../../../../score/crypto/src/daemon/common/storage/docs/index
+   ../daemon/cert_management/index
+   ../daemon/mediator/index
+   ../daemon/data_manager/index
+   ../daemon/common/storage/index
    key_management_architecture

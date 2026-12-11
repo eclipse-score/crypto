@@ -34,7 +34,7 @@ The client API is synchronous from its caller's perspective: a call waits for a 
 
 The adapter currently constructs ``FlatBufferCodec`` for the shared crypto control protocol. The
 codec contract, schema, and wire format are documented in
-:doc:`../../../protocol/docs/index`; the package boundary does not by itself make alternate
+:doc:`../../protocol/index`; the package boundary does not by itself make alternate
 transports or codecs pluggable end to end.
 
 Static Architecture

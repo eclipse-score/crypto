@@ -204,7 +204,7 @@ class BindAndAuthorizeTest : public ::testing::Test
         m_slot_handler = std::make_shared<StubSlotHandler>();
         m_provider = std::make_shared<StubProvider>(m_slot_handler);
 
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
         ASSERT_TRUE(m_provider_manager->RegisterProvider(
             std::string{kProviderName}, m_provider, common::CryptoProviderType::SOFTWARE));
         ASSERT_TRUE(m_provider_manager->Initialize());
@@ -404,7 +404,7 @@ class SlotOwnershipTest : public ::testing::Test
         m_late = std::make_shared<StubProvider>(m_late_handler);
         m_late->SetFailInit(true);
 
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
         ASSERT_TRUE(
             m_provider_manager->RegisterProvider("SW",
                                                  std::make_shared<StubProvider>(std::make_shared<StubSlotHandler>()),
