@@ -510,7 +510,7 @@ are registered with <code class="docutils literal notranslate"><span class="pre"
 bootstrapping sequence.</p>
 <figure class="align-center" id="id1">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-d3f9d0afb4771b360f0ed987bab921e4707ee7a2.svg" type="image/svg+xml" style="width:4640px;height:1355px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-1e8a27c3e1c0bb480403ceb7eef81c20e7a27002.svg" type="image/svg+xml" style="width:4067px;height:1795px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 8 </span><span class="caption-text">Daemon Provider Architecture — Score and PKCS#11 families, handler hierarchy, and configuration flow.</span><a class="headerlink" href="#id1" title="Link to this image">#</a></p>
 </figcaption>
@@ -574,8 +574,8 @@ must not assume that every failure preserves a streaming operation.</p>
 </section>
 <section id="provider-configuration">
 <h3>Provider Configuration<a class="headerlink" href="#provider-configuration" title="Link to this heading">#</a></h3>
-<p>Provider configuration is split into three layers. Each layer is owned by a
-separate config type and resolved at a different point during daemon startup.</p>
+<p>Provider configuration is split into four layers. Each layer has a distinct
+owner and is resolved at a different point during build or daemon startup.</p>
 <ol class="arabic">
 <li><p>Provider-family topology — build time
 The set of provider families that can exist in a given daemon binary is
@@ -606,56 +606,107 @@ user PIN, provider name, provider type, and session cleanup strategy.
 <code class="docutils literal notranslate"><span class="pre">Pkcs11Config::ParseConfig(config)</span></code> reads these values from the daemon config.</p></li>
 </ul>
 </li>
-<li><p>Runtime enablement and type mapping — <code class="docutils literal notranslate"><span class="pre">ProviderInitConfig</span></code>
-After all factories have created and registered their providers,
-<code class="docutils literal notranslate"><span class="pre">ProviderManager::Initialize()</span></code> applies <code class="docutils literal notranslate"><span class="pre">ProviderInitConfig</span></code> to decide:</p>
+<li><p>Construction policy — <code class="docutils literal notranslate"><span class="pre">ProviderConstructionPolicy</span></code>
+<code class="docutils literal notranslate"><span class="pre">ProviderManagerFactory</span></code> applies this policy before invoking backend
+factories. Each entry identifies a provider by its stable <code class="docutils literal notranslate"><span class="pre">ProviderName</span></code>
+and specifies whether registration is required for daemon startup. An empty
+policy permits all providers exposed by compiled-in backends. A non-empty
+policy is an allowlist and permits only explicitly listed entries.</p>
+<p>A required provider must be constructed and registered. It need not complete
+eager initialization during startup; providers such as hardware modules may
+use deferred initialization and become available on a later lookup.</p>
+<p>A listed provider that is not required is optional. Its construction,
+registration, or initialization failure is retained for diagnostics but does
+not prevent daemon startup when another provider is registered and all
+explicit routing targets are satisfied. Startup fails if no provider can be
+registered.</p>
+<p>Integrators configure required and optional providers independently from
+routing. For example:</p>
+<div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="k">auto</span><span class="o">&amp;</span><span class="w"> </span><span class="n">construction</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">config</span><span class="p">.</span><span class="n">GetProviderConstructionPolicy</span><span class="p">();</span>
+<span class="n">construction</span><span class="p">.</span><span class="n">AddProvider</span><span class="p">({</span><span class="s">"OPENSSL"</span><span class="p">,</span><span class="w"> </span><span class="nb">true</span><span class="p">});</span>
+<span class="n">construction</span><span class="p">.</span><span class="n">AddProvider</span><span class="p">({</span><span class="s">"hsm_slot_1"</span><span class="p">,</span><span class="w"> </span><span class="nb">false</span><span class="p">});</span>
+</pre></div>
+</div>
+<p>This configuration requires <code class="docutils literal notranslate"><span class="pre">OPENSSL</span></code> to be registered and permits the HSM
+provider without making its registration a startup requirement. Parsing this
+typed policy from deployment configuration is handled separately from the
+policy model.</p>
+</li>
+<li><p>Runtime routing policy — <code class="docutils literal notranslate"><span class="pre">ProviderRoutingPolicy</span></code>
+After registration, <code class="docutils literal notranslate"><span class="pre">ProviderManager</span></code> applies this independent policy to
+select providers at runtime. It contains:</p>
 <ul class="simple">
-<li><p>Which registered providers are eligible. Disabled providers are excluded
-before backend registration.</p></li>
-<li><p>Which provider is the default for each <code class="docutils literal notranslate"><span class="pre">CryptoProviderType</span></code>
-(<code class="docutils literal notranslate"><span class="pre">DEFAULT</span></code>, <code class="docutils literal notranslate"><span class="pre">SOFTWARE</span></code>, <code class="docutils literal notranslate"><span class="pre">HARDWARE</span></code>, <code class="docutils literal notranslate"><span class="pre">SPECIALIZED</span></code>).</p></li>
+<li><p>Explicit default providers for <code class="docutils literal notranslate"><span class="pre">CryptoProviderType</span></code> categories.</p></li>
+<li><p>The category preference used to derive <code class="docutils literal notranslate"><span class="pre">DEFAULT</span></code> when it is not explicit.</p></li>
+<li><p>Per-capability category preferences and whether routing may fall back to a
+capable provider category outside those preferences. Disabling fallback
+does not skip lower-priority categories that are explicitly listed.</p></li>
 </ul>
-<p><code class="docutils literal notranslate"><span class="pre">ProviderInitConfig</span></code> identifies providers by their stable
-<code class="docutils literal notranslate"><span class="pre">ProviderName</span></code> (for example <code class="docutils literal notranslate"><span class="pre">&quot;OPENSSL&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;hsm_slot_1&quot;</span></code>), not by the
-runtime <code class="docutils literal notranslate"><span class="pre">ProviderId</span></code> assigned during registration. This keeps the
-configuration stable across restarts and independent of registration order.</p>
-<p>If the daemon config does not supply a <code class="docutils literal notranslate"><span class="pre">ProviderInitConfig</span></code>,
-<code class="docutils literal notranslate"><span class="pre">ProviderManager</span></code> creates a default one that enables every registered
-provider and selects defaults using the preference order
-<code class="docutils literal notranslate"><span class="pre">HARDWARE</span></code> → <code class="docutils literal notranslate"><span class="pre">SOFTWARE</span></code>.</p>
+<p>Explicit mappings use stable <code class="docutils literal notranslate"><span class="pre">ProviderName</span></code> values rather than runtime
+<code class="docutils literal notranslate"><span class="pre">ProviderId</span></code> values. A <code class="docutils literal notranslate"><span class="pre">DEFAULT</span></code> mapping may select any provider, while
+category-specific mappings must match the category declared when the
+provider was registered. When several providers have the same category,
+an explicit category mapping is preferred; otherwise registration order
+provides the deterministic implicit default. The category default is also
+tried first for capability routing within that category. The default
+routing policy preserves the standard <code class="docutils literal notranslate"><span class="pre">HARDWARE</span></code> → <code class="docutils literal notranslate"><span class="pre">SOFTWARE</span></code> preference
+for cryptographic and key-management capabilities and <code class="docutils literal notranslate"><span class="pre">SOFTWARE</span></code> →
+<code class="docutils literal notranslate"><span class="pre">HARDWARE</span></code> for certificate management. A routing rule may also require a
+combination of capabilities; the selected provider must advertise every bit.</p>
 </li>
 </ol>
+<p>Construction and routing policies do not define provider resource limits or
+caller authorization. Provider-specific operation limits belong to the provider
+implementation. Authorization to use a provider belongs to the daemon access
+control component.</p>
+<p>Parsing provider-specific deployment configuration into the standard daemon
+configuration and resolving application-scoped resource identifiers to
+configured providers are separate concerns. The policy types described here
+consume resolved provider names and do not implement either concern.</p>
 <p>Registration and availability are separate states. Registration assigns a
 stable <code class="docutils literal notranslate"><span class="pre">ProviderId</span></code> exactly once. <code class="docutils literal notranslate"><span class="pre">ProviderManager::Initialize()</span></code> makes
-an initial initialization attempt, but an individual provider may remain
-unavailable without preventing optional providers from being registered.
-A provider lookup retries initialization using the same <code class="docutils literal notranslate"><span class="pre">ProviderId</span></code> and
-serializes concurrent attempts. <code class="docutils literal notranslate"><span class="pre">IProvider::IsInitialized()</span></code> reports state
-only; it does not initialize the provider.</p>
+an initial initialization attempt, but a registered provider may remain
+temporarily unavailable after startup. A provider lookup retries initialization
+using the same <code class="docutils literal notranslate"><span class="pre">ProviderId</span></code> and serializes concurrent attempts.
+<code class="docutils literal notranslate"><span class="pre">IProvider::IsInitialized()</span></code> reports state only; it does not initialize the
+provider.</p>
+<p>Backend factories return <code class="docutils literal notranslate"><span class="pre">ProviderFactoryResult</span></code> rather than collapsing the
+outcome into a single error. This preserves partial success and per-provider
+failure details for startup diagnostics. <code class="docutils literal notranslate"><span class="pre">ProviderManagerFactory</span></code> evaluates
+those results against the construction policy, treats a missing required
+provider or an unsatisfied explicit routing target as fatal, and shuts down any
+providers already registered before returning a startup error. A configuration
+that registers no provider is reported as provider unavailable rather than as
+an unspecified internal error. Individual factory and provider failures remain
+available through <code class="docutils literal notranslate"><span class="pre">ProviderManager</span></code> and are logged during startup.</p>
 <section id="configuration-flow">
 <h4>Configuration flow<a class="headerlink" href="#configuration-flow" title="Link to this heading">#</a></h4>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>Config::ParseConfig()
      │
-     ├── ScoreProviderConfig::ParseConfig(config)  ──► ScoreProviderEntry list
-     │
-     └── Pkcs11Config::ParseConfig(config)         ──► Pkcs11TokenEntry list
-     │
 ProviderManagerFactory::Create(config)
      │
+     ├── Validate ProviderConstructionPolicy and ProviderRoutingPolicy
+     │
      ├── CreateScoreProviderFactory(config)
+     │      ScoreProviderConfig::ParseConfig(config)  ──► ScoreProviderEntry list
+     │      filter entries with ProviderConstructionPolicy
      │      ScoreProviderFactory(ScoreProviderFactoryConfig)
      │      CreateAndRegister(manager) ──► ProviderId assigned once
      │
      ├── CreatePkcs11ProviderFactory(config)
+     │      Pkcs11Config::ParseConfig(config)         ──► Pkcs11TokenEntry list
+     │      filter entries with ProviderConstructionPolicy
      │      Pkcs11ProviderFactory(Pkcs11ProviderFactoryConfig)
      │      CreateAndRegister(manager) ──► ProviderId assigned once
+     │
+     ├── Verify required providers were registered
      │
      └── provider_manager-&gt;Initialize()
             │
             ├── InitializeAll()
             │      provider-&gt;Initialize(context)
             │
-            └── BuildTypeMappings(ProviderInitConfig.typeToProviderName)
+            └── BuildTypeMappings(ProviderRoutingPolicy.typeToProviderName)
               resolve registered names → runtime ProviderId
 </pre></div>
 </div>

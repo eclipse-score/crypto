@@ -498,7 +498,7 @@
                   
   <section id="key-management-architecture">
 <span id="crypto-key-management-architecture"></span><h1>Key Management Architecture<a class="headerlink" href="#key-management-architecture" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-625e0b93">
+<div class="need_container docutils container" id="SNCB-3564bff6">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_comp table" id="comp__crypto_key_management">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -642,7 +642,7 @@ injects the shared <code class="docutils literal notranslate"><span class="pre">
 <p>The following diagram shows the key class relationships:</p>
 <figure class="align-center" id="id4">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-acc7b31de5a6748810a30158265250289ea7035a.svg" type="image/svg+xml" style="width:7785px;height:2838px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-17e87b3a0c29ff6306e71e887ba3e40ec6baf046.svg" type="image/svg+xml" style="width:7785px;height:2843px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 20 </span><span class="caption-text">Key Management — Class Diagram</span><a class="headerlink" href="#id4" title="Link to this image">#</a></p>
 </figcaption>
@@ -655,7 +655,7 @@ key generation, key load with deduplication, MAC context creation with key
 binding, MAC streaming, and crash cleanup:</p>
 <figure class="align-center" id="id5">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-11907bfe5a3c42ce94896cbc78c239094232a987.svg" type="image/svg+xml" style="width:5227px;height:812px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-04d9578d156ba638a4b939f29c69effe3316ffc5.svg" type="image/svg+xml" style="width:5384px;height:897px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 21 </span><span class="caption-text">Key Management — Sequence Diagrams</span><a class="headerlink" href="#id5" title="Link to this image">#</a></p>
 </figcaption>
@@ -858,7 +858,7 @@ its constructor calls <code class="docutils literal notranslate"><span class="pr
 <span class="w">    </span><span class="p">.</span><span class="n">provider_id</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w">  </span><span class="c1">// numeric ID assigned by ProviderManager</span>
 <span class="w">    </span><span class="p">.</span><span class="n">key_node_id</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="n">key_ref_node_id</span><span class="p">,</span>
 <span class="w">    </span><span class="p">.</span><span class="n">bound_key_handler</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">key_binding_result</span><span class="p">.</span><span class="n">key_handler</span><span class="p">.</span><span class="n">get</span><span class="p">()</span>
-<span class="w">                         </span><span class="c1">// non-owning raw pointer, valid during init only</span>
+<span class="w">                         </span><span class="c1">// non-owning raw pointer, valid until the context is closed</span>
 <span class="p">};</span>
 </pre></div>
 </div>
@@ -877,10 +877,9 @@ without RTTI).</p></li>
 verified.</p></li>
 <li><p>Calls <code class="docutils literal notranslate"><span class="pre">GetRawKeyBytes(key_len)</span></code> to obtain a direct pointer to the
 heap-allocated key material.</p></li>
-<li><p>Stores <code class="docutils literal notranslate"><span class="pre">init_params</span></code>; the actual <code class="docutils literal notranslate"><span class="pre">EVP_MAC_init(m_ctx,</span> <span class="pre">key_bytes,</span>
-<span class="pre">key_len,</span> <span class="pre">params)</span></code> call (with <code class="docutils literal notranslate"><span class="pre">OSSL_PARAM</span></code> selecting the digest) is
-deferred to <code class="docutils literal notranslate"><span class="pre">InitMac()</span></code> so the context can be re-initialized on
-<code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code> without re-fetching the MAC object.</p></li>
+<li><p>Keeps the bound key pointer and leaves the context <code class="docutils literal notranslate"><span class="pre">IDLE</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">InitMac()</span></code> calls <code class="docutils literal notranslate"><span class="pre">EVP_MAC_init(m_ctx,</span> <span class="pre">key_bytes,</span> <span class="pre">key_len,</span> <span class="pre">params)</span></code>, with <code class="docutils literal notranslate"><span class="pre">OSSL_PARAM</span></code> selecting the digest, on <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code>.
+A later <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code> re-initializes the context without fetching the MAC object again.</p></li>
 </ul>
 </li>
 </ol>
@@ -890,12 +889,19 @@ the <code class="docutils literal notranslate"><span class="pre">OpenSslKeyHandl
 </section>
 <section id="step-4-perform-mac-operations">
 <h3><a class="toc-backref" href="#id20" role="doc-backlink">Step 4 — Perform MAC operations</a><a class="headerlink" href="#step-4-perform-mac-operations" title="Link to this heading">#</a></h3>
-<div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="n">mac</span><span class="o">-&gt;</span><span class="n">Update</span><span class="p">(</span><span class="n">span_of_data</span><span class="p">);</span>
+<div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="n">mac</span><span class="o">-&gt;</span><span class="n">Init</span><span class="p">();</span>
+<span class="n">mac</span><span class="o">-&gt;</span><span class="n">Update</span><span class="p">(</span><span class="n">span_of_data</span><span class="p">);</span>
 <span class="n">mac</span><span class="o">-&gt;</span><span class="n">Update</span><span class="p">(</span><span class="n">more_data</span><span class="p">);</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">mac_tag</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">mac</span><span class="o">-&gt;</span><span class="n">Finalize</span><span class="p">().</span><span class="n">value</span><span class="p">();</span>
 </pre></div>
 </div>
-<p><strong>Daemon side</strong> — each <code class="docutils literal notranslate"><span class="pre">Update</span></code> becomes <code class="docutils literal notranslate"><span class="pre">MAC_UPDATE</span></code>:</p>
+<p><strong>Daemon side</strong> — <code class="docutils literal notranslate"><span class="pre">Init</span></code> becomes <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code>:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor::Execute</span></code> accepts <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code> in any state and calls <code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::InitMac()</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">InitMac()</span></code> calls <code class="docutils literal notranslate"><span class="pre">EVP_MAC_init</span></code> with the bound key, and the executor moves the stream from <code class="docutils literal notranslate"><span class="pre">IDLE</span></code> to <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED</span></code>.</p></li>
+<li><p>A single-shot <code class="docutils literal notranslate"><span class="pre">MAC_SS</span></code> is rejected with <code class="docutils literal notranslate"><span class="pre">kOperationInProgress</span></code> from here until <code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code>, <code class="docutils literal notranslate"><span class="pre">MAC_VERIFY</span></code> or <code class="docutils literal notranslate"><span class="pre">MAC_RESET</span></code>.</p></li>
+</ol>
+<p>Each <code class="docutils literal notranslate"><span class="pre">Update</span></code> becomes <code class="docutils literal notranslate"><span class="pre">MAC_UPDATE</span></code>:</p>
 <ol class="arabic simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">MediatorImpl::ForwardSingleOperation</span></code> looks up the <code class="docutils literal notranslate"><span class="pre">ContextDataNode</span></code>
 by <code class="docutils literal notranslate"><span class="pre">context_node_id</span></code> → <code class="docutils literal notranslate"><span class="pre">MacHandlerImpl::Execute(MAC_UPDATE,</span> <span class="pre">params)</span></code>.</p></li>
