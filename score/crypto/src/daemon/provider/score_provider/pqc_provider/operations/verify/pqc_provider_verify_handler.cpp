@@ -127,7 +127,7 @@ Expected<bool, common::DaemonErrorCode> PqcProviderVerifyHandler::SingleShotVeri
     {
         // Imported public-key bytes belong to the handler bound through key management.
         // Pass their algorithm and size because there is no native handle to describe them.
-        const auto signature_algorithm = Algorithm(m_algorithm);
+        const auto signature_algorithm = ToPqcProviderAlgorithm(m_algorithm);
         if (!signature_algorithm.has_value())
         {
             return make_unexpected(signature_algorithm.error());
