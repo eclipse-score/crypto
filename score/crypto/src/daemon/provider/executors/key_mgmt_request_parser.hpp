@@ -150,6 +150,8 @@ ExtractFormatOrDefault(const common::RequestParameters& request, std::size_t ind
     {
         return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
     }
+    // Reject unknown format identifiers received over IPC.
+    // The provider determines which formats the selected algorithm supports.
     switch (*val)
     {
         case static_cast<std::uint32_t>(score::crypto::FormatType::kDer):
