@@ -34,6 +34,11 @@ cc_library(
         "operations/sign/pqc_provider_sign_handler.hpp",
         "operations/verify/pqc_provider_verify_handler.hpp",
     ],
+    # Rust std in the static library requires QNX's socket library.
+    linkopts = select({
+        "@platforms//os:qnx": ["-lsocket"],
+        "//conditions:default": [],
+    }),
     target_compatible_with = select({
         "//score/crypto/src/backend:pqc_provider_backend_active": [],
         "//conditions:default": ["@platforms//:incompatible"],
