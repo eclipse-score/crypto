@@ -46,8 +46,8 @@ class PqcProviderVerifyHandler final : public operations::verify::ScoreVerifyHan
 
     PqcProviderVerifyHandler(const PqcProviderVerifyHandler&) = delete;
     PqcProviderVerifyHandler& operator=(const PqcProviderVerifyHandler&) = delete;
-    PqcProviderVerifyHandler(const PqcProviderVerifyHandler&&) = delete;
-    PqcProviderVerifyHandler& operator=(const PqcProviderVerifyHandler&&) = delete;
+    PqcProviderVerifyHandler(PqcProviderVerifyHandler&&) = delete;
+    PqcProviderVerifyHandler& operator=(PqcProviderVerifyHandler&&) = delete;
 
     /// @brief Return whether this handler supports the resolved signature algorithm.
     [[nodiscard]] static bool IsAlgorithmSupported(const AlgorithmDescriptor& algorithm) noexcept;

@@ -62,7 +62,7 @@ Expected<key_management::IKeyHandler::Sptr, common::DaemonErrorCode> PqcProvider
         return make_unexpected(common::DaemonErrorCode::kUnsupportedAlgorithm);
     }
 
-    auto algorithm = Algorithm(request.algorithm);
+    auto algorithm = ToPqcProviderAlgorithm(request.algorithm);
     if (!algorithm.has_value())
     {
         return make_unexpected(algorithm.error());
@@ -137,7 +137,7 @@ Expected<std::size_t, common::DaemonErrorCode> PqcProviderKeyFactory::GetEncapsu
     const AlgorithmDescriptor& algorithm) const
 {
     const auto info = common::LookupPqcAlgorithm(algorithm);
-    if (!info || info->kind != common::PqcAlgorithmKind::kKem || !Algorithm(algorithm).has_value())
+    if (!info || info->kind != common::PqcAlgorithmKind::kKem || !ToPqcProviderAlgorithm(algorithm).has_value())
     {
         return make_unexpected(common::DaemonErrorCode::kUnsupportedAlgorithm);
     }
@@ -148,7 +148,7 @@ Expected<key_management::ProviderEncapsulationResult, common::DaemonErrorCode> P
     const key_management::KeyEncapsulationRequest& request)
 {
     const auto info = common::LookupPqcAlgorithm(request.algorithm);
-    const auto algorithm = Algorithm(request.algorithm);
+    const auto algorithm = ToPqcProviderAlgorithm(request.algorithm);
     if (!info || info->kind != common::PqcAlgorithmKind::kKem || !algorithm.has_value())
     {
         return make_unexpected(common::DaemonErrorCode::kUnsupportedAlgorithm);
@@ -191,7 +191,7 @@ Expected<key_management::IKeyHandler::Sptr, common::DaemonErrorCode> PqcProvider
     const key_management::KeyDecapsulationRequest& request)
 {
     const auto info = common::LookupPqcAlgorithm(request.algorithm);
-    const auto algorithm = Algorithm(request.algorithm);
+    const auto algorithm = ToPqcProviderAlgorithm(request.algorithm);
     if (!info || info->kind != common::PqcAlgorithmKind::kKem || !algorithm.has_value())
     {
         return make_unexpected(common::DaemonErrorCode::kUnsupportedAlgorithm);

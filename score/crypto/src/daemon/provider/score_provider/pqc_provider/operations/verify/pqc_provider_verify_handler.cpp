@@ -100,11 +100,6 @@ Expected<bool, common::DaemonErrorCode> PqcProviderVerifyHandler::SingleShotVeri
     score::cpp::span<const std::uint8_t> signature)
 {
     // Verify a complete message and signature in a single operation.
-    auto algorithm = ValidateAlgorithm();
-    if (!algorithm.has_value())
-    {
-        return make_unexpected(algorithm.error());
-    }
     if (m_key == nullptr)
     {
         return make_unexpected(common::DaemonErrorCode::kKeySlotEmpty);
@@ -118,7 +113,7 @@ Expected<bool, common::DaemonErrorCode> PqcProviderVerifyHandler::SingleShotVeri
     {
         return make_unexpected(common::DaemonErrorCode::kKeySlotEmpty);
     }
-    if (signature.data() == nullptr || signature.size() != GetSignatureSize())
+    if (signature.data() == nullptr || signature.size() != m_algorithm.output_size_bytes)
     {
         return make_unexpected(common::DaemonErrorCode::kInvalidArgument);
     }
@@ -132,7 +127,7 @@ Expected<bool, common::DaemonErrorCode> PqcProviderVerifyHandler::SingleShotVeri
     {
         // Imported public-key bytes belong to the handler bound through key management.
         // Pass their algorithm and size because there is no native handle to describe them.
-        const auto signature_algorithm = Algorithm(m_algorithm);
+        const auto signature_algorithm = ToPqcProviderAlgorithm(m_algorithm);
         if (!signature_algorithm.has_value())
         {
             return make_unexpected(signature_algorithm.error());

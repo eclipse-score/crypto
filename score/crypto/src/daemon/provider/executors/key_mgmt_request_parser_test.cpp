@@ -58,6 +58,15 @@ TEST_F(KeyMgmtRequestParserTest, GenerationPreservesPrivatePermissionsWhenPublic
     EXPECT_FALSE(result.value().public_key_permissions.has_value());
 }
 
+TEST_F(KeyMgmtRequestParserTest, ImportRejectsUnknownFormat)
+{
+    constexpr std::uint32_t kUnknownFormat{0xFFFFFFFFU};
+    const auto result = BuildImportRequest({kAlgorithm, kSign, kUnknownFormat, key_data_});
+
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), Error::kInvalidArgument);
+}
+
 class InvalidPermissionsTest : public KeyMgmtRequestParserTest,
                                public ::testing::WithParamInterface<common::RequestParameter>
 {

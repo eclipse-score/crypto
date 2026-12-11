@@ -673,8 +673,9 @@ struct ImportKeyParams
 
     /// @brief Validates the provider-independent key-import parameters.
     /// @return Success, or kInvalidArgument for an empty or truncated algorithm,
-    /// empty or null key data, an invalid format, or unknown permission bits.
-    /// @note Algorithm support and key encoding are validated by the daemon/provider.
+    /// empty or null key data, or unknown permission bits.
+    /// @note The daemon validates the format identifier. The provider checks whether
+    /// the encoding is supported for the selected algorithm.
     score::Result<std::monostate> Validate() const noexcept
     {
         if (algorithm.empty() || algorithm.truncated() || key_data.empty() || !key_data.data() ||
@@ -683,17 +684,6 @@ struct ImportKeyParams
             return score::Result<std::monostate>{score::unexpect, MakeError(CryptoErrorCode::kInvalidArgument)};
         }
 
-        // Check that the identifier names a defined encoding.
-        // The provider determines whether that encoding is supported for the algorithm.
-        switch (format)
-        {
-            case FormatType::kDer:
-            case FormatType::kPem:
-            case FormatType::kRaw:
-                break;
-            default:
-                return score::Result<std::monostate>{score::unexpect, MakeError(CryptoErrorCode::kInvalidArgument)};
-        }
         return std::monostate{};
     }
 };

@@ -20,12 +20,8 @@ namespace score::crypto::daemon::provider::score_provider::pqc_provider
 
 bool PqcProvider::InitialiseBackend(const ProviderInitContext& ctx)
 {
-    const bool initialized = true;
-    if (initialized)
-    {
-        m_factory = std::make_shared<PqcProviderKeyFactory>(ctx.numeric_id);
-    }
-    return initialized;
+    m_factory = std::make_shared<PqcProviderKeyFactory>(ctx.numeric_id);
+    return true;
 }
 
 void PqcProvider::Shutdown()

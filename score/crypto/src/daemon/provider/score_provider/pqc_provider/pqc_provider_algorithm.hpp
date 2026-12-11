@@ -25,7 +25,8 @@ namespace score::crypto::daemon::provider::score_provider::pqc_provider
 ///
 /// @return The corresponding PQC Provider algorithm, or
 ///         kUnsupportedAlgorithm if the identifier is unknown.
-inline Expected<pqc_provider_algorithm, common::DaemonErrorCode> Algorithm(const AlgorithmDescriptor& algorithm)
+inline Expected<pqc_provider_algorithm, common::DaemonErrorCode> ToPqcProviderAlgorithm(
+    const AlgorithmDescriptor& algorithm)
 {
     switch (algorithm.id)
     {
@@ -50,7 +51,7 @@ inline Expected<pqc_provider_algorithm, common::DaemonErrorCode> Algorithm(const
 [[nodiscard]] inline bool IsSignatureSupported(const AlgorithmDescriptor& algorithm) noexcept
 {
     return algorithm.key_type == ::score::crypto::KeyType::kMlDsa && algorithm.output_size_bytes != 0U &&
-           Algorithm(algorithm).has_value();
+           ToPqcProviderAlgorithm(algorithm).has_value();
 }
 }  // namespace score::crypto::daemon::provider::score_provider::pqc_provider
 
