@@ -122,6 +122,7 @@ cc_library(
         "//score/crypto/types:types",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common/context:context_types",
+        "//score/crypto/src/daemon/common/storage:deployment_iface",
         "//score/crypto/src/daemon/common/storage:file_io",
         "//score/crypto/src/daemon/common/storage:kv_deployment",
         "//score/crypto/src/daemon/common:algorithm_catalog",
@@ -129,6 +130,7 @@ cc_library(
         "//score/crypto/src/daemon/data_manager",
         "//score/crypto/src/daemon/provider:provider_headers",
         "//score/crypto/src/daemon/provider:provider_manager",
+        "@score_baselibs//score/mw/log",
     ],
 )
 
