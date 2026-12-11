@@ -72,8 +72,7 @@ class CryptoDaemonTest : public ::testing::Test
 
         ON_CALL(*m_factory, ParseConfig(_)).WillByDefault(Return(true));
         ON_CALL(*m_factory, CreateProviderManager(_)).WillByDefault([](config::Config&) {
-            return IDaemonComponentFactory::ProviderManagerResult{
-                std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{})};
+            return IDaemonComponentFactory::ProviderManagerResult{std::make_shared<provider::ProviderManager>()};
         });
     }
 

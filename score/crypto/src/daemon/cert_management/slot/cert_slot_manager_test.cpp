@@ -237,7 +237,7 @@ class CertSlotManagerTest : public ::testing::Test
     void SetUp() override
     {
         auto provider_manager =
-            std::make_shared<provider::ProviderManager>(score::crypto::daemon::config::ProviderInitConfig{});
+            std::make_shared<provider::ProviderManager>(score::crypto::daemon::config::ProviderRoutingPolicy{});
         m_provider = std::make_shared<FakeProvider>();
         ASSERT_TRUE(provider_manager->RegisterProvider(
             std::string{kBackend}, m_provider, common::CryptoProviderType::SOFTWARE));

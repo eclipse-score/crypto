@@ -46,7 +46,7 @@ class MediatorFactoryTest : public ::testing::Test
     void SetUp() override
     {
         m_data_manager = std::make_shared<RecordingDataManager>();
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
     }
 
     Expected<std::shared_ptr<IMediator>, DaemonErrorCode> Create(
