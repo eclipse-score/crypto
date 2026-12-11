@@ -100,9 +100,9 @@ inline constexpr OperationAction KEY_UNWRAP_TO_SLOT = 0x51;
 // KEY_IMPORT
 // Request:  data_node_id = context_id,
 //           param[0]: string — key algorithm
-//           param[1]: buffer or data_shm (In) — encoded key material
-//           param[2]: uint8 — key format (FormatType)
-//           param[3]: uint32 — permissions bitmask (KeyOperationPermission)
+//           param[1]: uint32 — permissions bitmask (KeyOperationPermission)
+//           param[2]: uint32 — key format (FormatType)
+//           param[3]: buffer or data_shm (In) — encoded key material
 // Response: status_code (SUCCESS/error)
 //           param[0]: uint64 — daemon-assigned ephemeral key resource id
 //           param[1]: uint16 — primary provider id
