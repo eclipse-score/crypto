@@ -36,13 +36,12 @@
     <link rel="stylesheet" type="text/css" href="../../../../_static/css/score_design.css?v=f381fa98" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=6a604523" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-data-viewer/jsonview.bundle.css?v=f6ef2277" />
-    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/libs/html/datatables.min.css?v=4b4fd840" />
-    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/needstable.css?v=5e1b6797" />
+    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/needstable.css?v=7b67799e" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_core.css?v=f5b60a78" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_style.css?v=92936fa5" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_toggle.css?v=5c6620df" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_links.css?v=2150a916" />
-    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/modern.css?v=803738c0" />
+    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/modern.css?v=c1bc121d" />
   
   <!-- So that users can add custom icons -->
   <script defer src="../../../../_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
@@ -58,8 +57,6 @@
     <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../_static/design-tabs.js?v=fcb327ea"></script>
     <script src="../../../../_static/sphinx-data-viewer/jsonview.bundle.js?v=18cd53c5"></script>
     <script src="../../../../_static/sphinx-data-viewer/jsonview_loader.js?v=f7ff7e7d"></script>
-    <script src="../../../../_static/sphinx-needs/libs/html/datatables.min.js?v=8a4aee21"></script>
-    <script src="../../../../_static/sphinx-needs/libs/html/datatables_loader.js?v=a2cae175"></script>
     <script src="../../../../_static/sphinx-needs/libs/html/sphinx_needs_collapse.js?v=dca66431"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'crypto/components/crypto/architecture/key_management_architecture';</script>
     <script>
@@ -73,11 +70,11 @@
     <link rel="index" title="Index" href="../../../../genindex.html" />
     <link rel="search" title="Search" href="../../../../search.html" />
     <link rel="next" title="Detailed Design" href="../detailed_design/index.html" />
-    <link rel="prev" title="Common Storage Design Decisions" href="../../../../score/crypto/src/daemon/common/storage/docs/architecture/design_decisions.html" />
+    <link rel="prev" title="Common Storage Design Decisions" href="../daemon/common/storage/architecture/design_decisions.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
-  <meta name="docsearch:version" content="0.1" />
+  <meta name="docsearch:version" content="0.0.0" />
   
     
     <script src="../../../../_static/searchtools.js"></script>
@@ -166,28 +163,28 @@
   <ul class="bd-navbar-elements navbar-nav">
     
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/features/index.html">
+  <a class="nav-link nav-internal" href="../../../../features/index.html">
     Crypto
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/module/index.html">
+  <a class="nav-link nav-internal" href="../../../../module/index.html">
     Module
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/verification_report/module_verification_report.html">
+  <a class="nav-link nav-internal" href="../../../../verification_report/module_verification_report.html">
     Verification Report
   </a>
 </li>
 
 
 <li class="nav-item current active">
-  <a class="nav-link nav-internal" href="../../../../docs/components/index.html">
+  <a class="nav-link nav-internal" href="../../../../components/index.html">
     Components
   </a>
 </li>
@@ -308,28 +305,28 @@
   <ul class="bd-navbar-elements navbar-nav">
     
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/features/index.html">
+  <a class="nav-link nav-internal" href="../../../../features/index.html">
     Crypto
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/module/index.html">
+  <a class="nav-link nav-internal" href="../../../../module/index.html">
     Module
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/verification_report/module_verification_report.html">
+  <a class="nav-link nav-internal" href="../../../../verification_report/module_verification_report.html">
     Verification Report
   </a>
 </li>
 
 
 <li class="nav-item current active">
-  <a class="nav-link nav-internal" href="../../../../docs/components/index.html">
+  <a class="nav-link nav-internal" href="../../../../components/index.html">
     Components
   </a>
 </li>
@@ -415,10 +412,10 @@
 <li class="toctree-l1 current active has-children"><a class="reference internal" href="../index.html">Crypto</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
 <li class="toctree-l2"><a class="reference internal" href="index.html">Component Architecture</a></li>
 <li class="toctree-l2 current active has-children"><a class="reference internal" href="daemon_architecture.html">Crypto Daemon Component Architecture</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/cert_management/docs/index.html">Certificate Management Component</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/mediator/docs/index.html">Mediator</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/data_manager/docs/index.html">Data Manager</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/common/storage/docs/index.html">Common Storage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/cert_management/index.html">Certificate Management Component</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/mediator/index.html">Mediator</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/data_manager/index.html">Data Manager</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/common/storage/index.html">Common Storage</a></li>
 <li class="toctree-l3 current active"><a aria-current="page" class="current reference internal" href="#">Key Management Architecture</a></li>
 </ul>
 </details></li>
@@ -474,7 +471,7 @@
       </a>
     </li>
     
-    <li class="breadcrumb-item"><a href="../../../../docs/components/index.html" class="nav-link">Components</a></li>
+    <li class="breadcrumb-item"><a href="../../../../components/index.html" class="nav-link">Components</a></li>
     
     
     <li class="breadcrumb-item"><a href="../index.html" class="nav-link">Crypto</a></li>
@@ -501,7 +498,7 @@
                   
   <section id="key-management-architecture">
 <span id="crypto-key-management-architecture"></span><h1>Key Management Architecture<a class="headerlink" href="#key-management-architecture" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-2f434ce9">
+<div class="need_container docutils container" id="SNCB-7874e814">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_comp table" id="comp__crypto_key_management">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -520,7 +517,8 @@
 </td>
 </tr>
 <tr class="meta row-even"><td class="meta" colspan="3"><div class="needs_meta_left line-block">
-<div class="line"><span><span><div class="line"><span class="needs_version"><span class="needs_label">version: </span>1</span></div>
+<div class="line"><span><span><div class="line"><span class="needs_bazel_module"><span class="needs_label">bazel_module: </span><span class="needs_data">score_crypto</span></span></div>
+<div class="line"><span class="needs_version"><span class="needs_label">version: </span>1</span></div>
 </span></span></div>
 <div class="line"><span><div class="line">forms part of: <span class="consists_of"><span><a class="reference internal" href="daemon_architecture.html#comp__crypto_daemon" title="comp__crypto_key_management">comp__crypto_daemon</a></span></span></div>
 <div class="line">belongs to: <span class="belongs_to"><span><a class="external_link reference external" href="https://eclipse-score.github.io/score/main/features/crypto/architecture/index.html#feat__crypto">feat__crypto</a></span></span></div>
@@ -551,8 +549,8 @@ is managed across multiple clients, and how they are bound to a cryptographic
 operation context.  A MAC operation is used as the running example because it
 touches every layer of the subsystem.</p>
 <p>Key-management nodes, caches, and key references are scoped by the IPC
-<a class="reference internal" href="../../../../score/crypto/src/ipc/docs/architecture/client_id_design.html#term-ClientId"><span class="xref std std-term">ClientId</span></a>; its assignment and lifecycle are defined in
-<a class="reference internal" href="../../../../score/crypto/src/ipc/docs/architecture/client_id_design.html#ipc-client-id-assignment"><span class="std std-ref">Client ID Assignment and Scope</span></a>.</p>
+<a class="reference internal" href="../ipc/architecture/client_id_design.html#term-ClientId"><span class="xref std std-term">ClientId</span></a>; its assignment and lifecycle are defined in
+<a class="reference internal" href="../ipc/architecture/client_id_design.html#ipc-client-id-assignment"><span class="std std-ref">Client ID Assignment and Scope</span></a>.</p>
 <nav class="contents local" id="contents">
 <ul class="simple">
 <li><p><a class="reference internal" href="#architecture-overview" id="id8">Architecture Overview</a></p></li>
@@ -644,7 +642,7 @@ injects the shared <code class="docutils literal notranslate"><span class="pre">
 <p>The following diagram shows the key class relationships:</p>
 <figure class="align-center" id="id4">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-aa31b8687634a758d2f5e3da29baa39e7d48658f.svg" type="image/svg+xml" style="width:7785px;height:2838px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-4e65c1f70e35bb7fd74c6d52e8c66fb93d0d9eac.svg" type="image/svg+xml" style="width:7785px;height:2838px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 20 </span><span class="caption-text">Key Management — Class Diagram</span><a class="headerlink" href="#id4" title="Link to this image">#</a></p>
 </figcaption>
@@ -657,7 +655,7 @@ key generation, key load with deduplication, MAC context creation with key
 binding, MAC streaming, and crash cleanup:</p>
 <figure class="align-center" id="id5">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-52ec1c489e87186b9fdc07222cda5af1b146b518.svg" type="image/svg+xml" style="width:5227px;height:812px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-5c4095ad126d1a9f956947f4baf6c0c51c46e318.svg" type="image/svg+xml" style="width:5384px;height:897px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 21 </span><span class="caption-text">Key Management — Sequence Diagrams</span><a class="headerlink" href="#id5" title="Link to this image">#</a></p>
 </figcaption>
@@ -1316,7 +1314,7 @@ and one dep in <code class="docutils literal notranslate"><span class="pre">daem
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="../../../../score/crypto/src/daemon/common/storage/docs/architecture/design_decisions.html"
+       href="../daemon/common/storage/architecture/design_decisions.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
