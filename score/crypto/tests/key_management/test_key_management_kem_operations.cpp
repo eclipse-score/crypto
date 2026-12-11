@@ -199,6 +199,13 @@ class KeyManagementExecutorKemTest : public ::testing::Test
         key_executor = std::make_unique<executor::KeyManagementExecutor>(factory, nullptr, service);
     }
 
+    void TearDown() override
+    {
+        // Let the service destroy the data manager while the registries used
+        // by key-node destruction callbacks are still alive.
+        data_manager.reset();
+    }
+
     data_manager::DataNodeId RegisterSource(key_management::KeyMaterialKind kind,
                                             Permission permissions,
                                             std::string_view algorithm = kAlgorithm)
