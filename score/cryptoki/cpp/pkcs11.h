@@ -395,6 +395,8 @@ typedef CK_INTERFACE* CK_INTERFACE_PTR;
 #define CKM_EC_EDWARDS_KEY_PAIR_GEN 0x00001055UL
 #define CKM_EDDSA 0x00001057UL
 #define CKM_AES_KEY_GEN 0x00001080UL
+#define CKM_AES_ECB 0x00001081UL
+#define CKM_AES_CBC 0x00001082UL
 #define CKM_AES_CBC_PAD 0x00001085UL
 #define CKM_AES_CTR 0x00001086UL
 #define CKM_AES_GCM 0x00001087UL
@@ -402,6 +404,7 @@ typedef CK_INTERFACE* CK_INTERFACE_PTR;
 #define CKM_CHACHA20_KEY_GEN 0x00004022UL
 #define CKM_HKDF_DERIVE 0x0000402AUL
 #define CKM_HKDF_KEY_GEN 0x0000402CUL
+#define CKM_VENDOR_DEFINED 0x80000000UL
 
 /* ── Object classes (CKO_*) ────────────────────────────────────────────── */
 
@@ -464,6 +467,17 @@ typedef CK_INTERFACE* CK_INTERFACE_PTR;
 #define CKF_LOGIN_REQUIRED 0x00000004UL
 #define CKF_RW_SESSION 0x00000002UL
 #define CKF_SERIAL_SESSION 0x00000004UL
+
+/* Initialization flags */
+#define CKF_OS_LOCKING_OK     0x00000002UL
+
+/* Mechanism information flags */
+#define CKF_HW                0x00000001UL
+#define CKF_ENCRYPT           0x00000100UL
+#define CKF_DECRYPT           0x00000200UL
+#define CKF_DIGEST            0x00000400UL
+#define CKF_SIGN              0x00000800UL
+#define CKF_VERIFY            0x00002000UL
 
 /* ── User types (CKU_*) ───────────────────────────────────────────────── */
 
