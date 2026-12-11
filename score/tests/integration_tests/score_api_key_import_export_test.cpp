@@ -12,7 +12,7 @@
  ********************************************************************************/
 
 /// @file score_api_key_import_export_test.cpp
-/// @brief End-to-end integration tests for raw and DER EC public-key import and export.
+/// @brief End-to-end EC public-key import/export tests.
 
 #include "score/crypto/config/key_management_context_config.hpp"
 #include "score/crypto/config/key_operation_params.hpp"
@@ -269,7 +269,8 @@ TEST_F(KeyImportExportTest, ExportWithoutPermission_IsRejected)
 TEST_F(KeyImportExportTest, ImportMalformedRawPoint_IsRejected)
 {
     auto point = ReadPublicKey(EcCurve::kP384, PublicKeyFormat::kRaw);
-    point.resize(49U);
+    // 50 bytes: neither compressed (49) nor uncompressed (97) P-384 length.
+    point.resize(50U);
     point[0] = 0x03U;
 
     ImportKeyParams import_params;

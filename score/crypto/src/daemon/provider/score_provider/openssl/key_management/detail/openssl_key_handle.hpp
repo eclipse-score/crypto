@@ -25,6 +25,16 @@
 namespace score::crypto::daemon::provider::openssl::detail
 {
 
+/// Whether @p lhs and @p rhs are the same catalog row, field by field.
+[[nodiscard]] inline bool IsSameAlgorithm(const ::score::crypto::AlgorithmDescriptor& lhs,
+                                          const ::score::crypto::AlgorithmDescriptor& rhs) noexcept
+{
+    return (lhs.id == rhs.id) && (lhs.name == rhs.name) && (lhs.category == rhs.category) &&
+           (lhs.key_type == rhs.key_type) && (lhs.key_bits == rhs.key_bits) && (lhs.hash == rhs.hash) &&
+           (lhs.curve == rhs.curve) && (lhs.mode == rhs.mode) && (lhs.output_size == rhs.output_size) &&
+           (lhs.block_size == rhs.block_size) && (lhs.iv_size == rhs.iv_size);
+}
+
 /// Builds the handle of a symmetric key whose material is @p key_bytes.
 ///
 /// @param provider_id Provider that issues the handle.

@@ -25,6 +25,7 @@
 #include "score/crypto/src/daemon/common/context/handler_init_params.hpp"
 #include "score/crypto/src/daemon/config/src/flatbuffer_config_parser.hpp"
 #include "score/crypto/src/daemon/data_manager/data_manager.hpp"
+#include "score/crypto/src/daemon/key_management/core/key_entry.hpp"
 #include "score/crypto/src/daemon/key_management/core/key_management_service.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/key_management_operations.hpp"
 #include "score/crypto/src/daemon/key_management/nodes/key_slot_data_node.hpp"
@@ -39,8 +40,14 @@
 #include "score/crypto/types/key.hpp"
 
 #include <gtest/gtest.h>
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <string_view>
+#include <thread>
+#include <variant>
+#include <vector>
 
 namespace km = score::crypto::daemon::key_management;
 namespace dm = score::crypto::daemon::data_manager;
@@ -391,6 +398,274 @@ TEST_F(KeyManagementHandlerTest, GenerateKey_EcdsaSignatureRow_ReturnsNodeId)
     ASSERT_TRUE(result.has_value());
     ASSERT_FALSE(result.value().empty());
     EXPECT_NE(std::get<std::uint64_t>(result.value()[0]), 0U);
+}
+
+// ============================================================================
+// Key agreement: daemon ownership and handle-only response
+// ============================================================================
+
+TEST_F(KeyManagementHandlerTest, AgreeKeyRegistersRawSecretAndReturnsOnlyLogicalHandle)
+{
+    using Permission = score::crypto::KeyOperationPermission;
+    common::RequestParameters generate;
+    generate.push_back(std::string_view{"ECDSA-P384"});
+    generate.push_back(static_cast<std::uint32_t>(Permission::kAgree));
+    auto generated =
+        m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_GENERATE}, generate);
+    ASSERT_TRUE(generated.has_value());
+    const auto local_id = std::get<std::uint64_t>(generated.value()[0U]);
+
+    km::KeyGenerationRequest remote_request{};
+    remote_request.algorithm = score::crypto::GetAlgorithmDescriptor("ECDSA-P384").value();
+    remote_request.permissions = Permission::kAgree;
+    remote_request.public_key_permissions = Permission::kExport;
+    auto remote = m_km_handler->GenerateKey(remote_request);
+    ASSERT_TRUE(remote.has_value());
+    const auto peer = m_km_handler->ExportKey(remote.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    ASSERT_TRUE(peer.has_value());
+
+    common::RequestParameters agree;
+    agree.push_back(local_id);
+    agree.push_back(std::string_view{"ECDH-P384"});
+    agree.push_back(static_cast<std::uint32_t>(Permission::kDerive));
+    agree.push_back(static_cast<std::uint32_t>(score::crypto::FormatType::kRaw));
+    agree.push_back(score::cpp::span<const std::uint8_t>{peer.value().bytes.data(), peer.value().bytes.size()});
+    auto result = m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_AGREE}, agree);
+    ASSERT_TRUE(result.has_value());
+    // Exactly two scalar fields: no owning/non-owning byte buffer or native key handle.
+    ASSERT_EQ(result.value().size(), 2U);
+    ASSERT_TRUE(std::holds_alternative<std::uint64_t>(result.value()[0U]));
+    ASSERT_TRUE(std::holds_alternative<std::uint16_t>(result.value()[1U]));
+    const auto secret_id = std::get<std::uint64_t>(result.value()[0U]);
+    EXPECT_NE(secret_id, 0U);
+    EXPECT_NE(secret_id, local_id);
+    EXPECT_EQ(std::get<std::uint16_t>(result.value()[1U]), kProviderId);
+
+    // Discard both source keys before resolving the independently owned secret.
+    common::RequestParameters release_local;
+    release_local.push_back(local_id);
+    ASSERT_TRUE(
+        m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_RELEASE}, release_local)
+            .has_value());
+    remote.value().reset();
+    {
+        const auto registered = m_service->ResolveKeyForOperation(kAllowedClient, secret_id);
+        ASSERT_TRUE(registered.has_value());
+        const auto& handle = registered.value()->GetHandle();
+        EXPECT_EQ(handle.algorithm.id, score::crypto::Algorithm::kSharedSecret);
+        EXPECT_EQ(handle.key_size, 48U);
+        EXPECT_EQ(handle.permissions, Permission::kDerive);
+        EXPECT_EQ(handle.provider_id, kProviderId);
+        EXPECT_FALSE(handle.is_asymmetric);
+    }
+    EXPECT_FALSE(m_service->ResolveKeyForOperation(kDeniedClient, secret_id).has_value());
+
+    common::RequestParameters release_secret;
+    release_secret.push_back(secret_id);
+    const auto released =
+        m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_RELEASE}, release_secret);
+    ASSERT_TRUE(released.has_value());
+    EXPECT_FALSE(m_service->ResolveKeyForOperation(kAllowedClient, secret_id).has_value());
+}
+
+namespace
+{
+common::RequestParameters AgreeParams(std::uint64_t key_id,
+                                      std::string_view agreement,
+                                      std::uint32_t permissions,
+                                      const std::vector<std::uint8_t>& peer)
+{
+    common::RequestParameters agree;
+    agree.push_back(key_id);
+    agree.push_back(agreement);
+    agree.push_back(permissions);
+    agree.push_back(static_cast<std::uint32_t>(score::crypto::FormatType::kRaw));
+    agree.push_back(score::cpp::span<const std::uint8_t>{peer.data(), peer.size()});
+    return agree;
+}
+}  // namespace
+
+TEST_F(KeyManagementHandlerTest, AgreeKeyRejectsInvalidRequestsWithSpecificErrors)
+{
+    using Permission = score::crypto::KeyOperationPermission;
+    const auto execute = [this](common::RequestParameters params) {
+        return m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_AGREE}, params);
+    };
+    const auto generate = [this](std::string_view algorithm, Permission permissions) {
+        common::RequestParameters params;
+        params.push_back(algorithm);
+        // The parser reads permissions only as uint32_t; other widths mean "unspecified" (kAll).
+        params.push_back(static_cast<std::uint32_t>(permissions));
+        auto generated =
+            m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_GENERATE}, params);
+        EXPECT_TRUE(generated.has_value()) << algorithm;
+        return generated.has_value() ? std::get<std::uint64_t>(generated.value()[0U]) : 0U;
+    };
+
+    const auto local_id = generate("ECDSA-P384", Permission::kAgree);
+    ASSERT_NE(local_id, 0U);
+    km::KeyGenerationRequest remote_request{};
+    remote_request.algorithm = score::crypto::GetAlgorithmDescriptor("ECDSA-P384").value();
+    remote_request.permissions = Permission::kAgree;
+    remote_request.public_key_permissions = Permission::kExport;
+    auto remote = m_km_handler->GenerateKey(remote_request);
+    ASSERT_TRUE(remote.has_value());
+    const auto peer = m_km_handler->ExportKey(remote.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    ASSERT_TRUE(peer.has_value());
+    const auto& peer_bytes = peer.value().bytes;
+    const auto derive = static_cast<std::uint32_t>(Permission::kDerive);
+
+    for (const auto name : {"ECDH-P999", "ECDSA-P384-SHA256", "ECDSA-P384", "SHARED-SECRET"})
+    {
+        const auto result = execute(AgreeParams(local_id, name, derive, peer_bytes));
+        ASSERT_FALSE(result.has_value()) << name;
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kUnsupportedAlgorithm) << name;
+    }
+
+    auto too_few = AgreeParams(local_id, "ECDH-P384", derive, peer_bytes);
+    too_few.pop_back();
+    auto result = execute(too_few);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInsufficientParameters);
+
+    auto too_many = AgreeParams(local_id, "ECDH-P384", derive, peer_bytes);
+    too_many.push_back(std::uint32_t{0U});
+    result = execute(too_many);
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument);
+
+    result = execute(AgreeParams(0U, "ECDH-P384", derive, peer_bytes));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidResourceId);
+
+    result = execute(AgreeParams(local_id, "ECDH-P384", ~static_cast<std::uint32_t>(Permission::kAll), peer_bytes));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument);
+
+    const auto symmetric_id = generate("HMAC-SHA256", Permission::kMac);
+    result = execute(AgreeParams(symmetric_id, "ECDH-P384", derive, peer_bytes));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kIncompatibleKeyType);
+
+    const auto signing_id = generate("ECDSA-P384", Permission::kSign);
+    result = execute(AgreeParams(signing_id, "ECDH-P384", derive, peer_bytes));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kKeyOperationNotPermitted);
+
+    // Provider errors are propagated rather than collapsed into a generic failure.
+    result = execute(AgreeParams(local_id, "ECDH-P256", derive, peer_bytes));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kUnsupportedAlgorithm);
+
+    const std::vector<std::uint8_t> malformed{0x04U, 0x01U, 0x02U};
+    result = execute(AgreeParams(local_id, "ECDH-P384", derive, malformed));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat);
+}
+
+// ============================================================================
+// Releasing a key while an operation uses it
+// ============================================================================
+
+namespace
+{
+/// Runs @p operation and @p release on two threads that start together.
+template <typename Operation, typename Release>
+void RunConcurrently(Operation operation, Release release)
+{
+    std::atomic<bool> go{false};
+    std::thread operation_thread{[&go, &operation]() {
+        while (!go.load())
+        {
+            std::this_thread::yield();
+        }
+        operation();
+    }};
+    std::thread release_thread{[&go, &release]() {
+        while (!go.load())
+        {
+            std::this_thread::yield();
+        }
+        release();
+    }};
+    go.store(true);
+    operation_thread.join();
+    release_thread.join();
+}
+}  // namespace
+
+TEST_F(KeyManagementHandlerTest, AgreeKeyRacingLocalKeyReleaseSucceedsOrSeesNoKey)
+{
+    using Permission = score::crypto::KeyOperationPermission;
+    km::KeyGenerationRequest remote_request{};
+    remote_request.algorithm = score::crypto::GetAlgorithmDescriptor("ECDSA-P256").value();
+    remote_request.permissions = Permission::kAgree;
+    remote_request.public_key_permissions = Permission::kExport;
+    const auto remote = m_km_handler->GenerateKey(remote_request);
+    ASSERT_TRUE(remote.has_value());
+    const auto peer = m_km_handler->ExportKey(remote.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    ASSERT_TRUE(peer.has_value());
+
+    const crypto_executor::KeyMgmtExecutionContext context{
+        .provider_id = kProviderId, .client_id = kAllowedClient, .context_node_id = m_parent_id};
+    crypto_executor::KeyManagementExecutor agreer{m_km_handler, m_slot_handler, m_service};
+    crypto_executor::KeyManagementExecutor releaser{m_km_handler, m_slot_handler, m_service};
+    constexpr int kRounds{50};
+    for (int round{0}; round < kRounds; ++round)
+    {
+        SCOPED_TRACE(round);
+        common::RequestParameters generate;
+        generate.push_back(std::string_view{"ECDSA-P256"});
+        generate.push_back(static_cast<std::uint32_t>(Permission::kAgree));
+        const auto generated =
+            m_handler->Execute({common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_GENERATE}, generate);
+        ASSERT_TRUE(generated.has_value());
+        const auto local_id = std::get<std::uint64_t>(generated.value()[0U]);
+        // DataManager reuses freed node IDs, so check release through the handler lifetime.
+        std::weak_ptr<km::IKeyHandler> local_handler;
+        {
+            const auto local = m_service->ResolveKeyForOperation(kAllowedClient, local_id);
+            ASSERT_TRUE(local.has_value());
+            local_handler = local.value()->GetKeyHandler();
+        }
+        auto agree_request =
+            AgreeParams(local_id, "ECDH-P256", static_cast<std::uint32_t>(Permission::kDerive), peer.value().bytes);
+        common::RequestParameters release_request{local_id};
+        std::optional<common::DaemonErrorCode> agree_error;
+        std::uint64_t secret_id{0U};
+        bool released{false};
+        RunConcurrently(
+            [&]() {
+                const auto result = agreer.Execute(
+                    context, {common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_AGREE}, agree_request);
+                if (result.has_value())
+                {
+                    secret_id = std::get<std::uint64_t>(result.value()[0U]);
+                }
+                else
+                {
+                    agree_error = result.error();
+                }
+            },
+            [&]() {
+                released = releaser
+                               .Execute(context,
+                                        {common::actors::OP_ACTOR_KEY_MANAGEMENT, km::operations::KEY_RELEASE},
+                                        release_request)
+                               .has_value();
+            });
+        EXPECT_TRUE(released);
+        EXPECT_TRUE(local_handler.expired());
+        if (agree_error.has_value())
+        {
+            EXPECT_EQ(agree_error.value(), common::DaemonErrorCode::kInvalidResourceId);
+            continue;
+        }
+        const auto secret = m_service->ResolveKeyForOperation(kAllowedClient, secret_id);
+        ASSERT_TRUE(secret.has_value());
+        EXPECT_EQ(secret.value()->GetHandle().algorithm.id, score::crypto::Algorithm::kSharedSecret);
+        EXPECT_EQ(secret.value()->GetHandle().key_size, 32U);
+    }
 }
 
 // ============================================================================

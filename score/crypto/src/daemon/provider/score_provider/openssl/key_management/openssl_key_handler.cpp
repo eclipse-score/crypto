@@ -31,12 +31,20 @@ void EvpPkeyDeleter::operator()(evp_pkey_st* pkey) const noexcept
 
 OpenSslKeyHandler::OpenSslKeyHandler(std::vector<std::uint8_t> key_bytes,
                                      const key_management::ProviderKeyHandle& handle) noexcept
-    : m_key_bytes{std::move(key_bytes)}, m_pkey{nullptr}, m_handle{handle}, m_released{false}
+    : m_key_bytes{std::move(key_bytes)},
+      m_pkey{nullptr},
+      m_handle{handle},
+      m_released{false},
+      m_agreement_key_validated{false}
 {
 }
 
 OpenSslKeyHandler::OpenSslKeyHandler(EvpPkeyPtr pkey, const key_management::ProviderKeyHandle& handle) noexcept
-    : m_key_bytes{}, m_pkey{std::move(pkey)}, m_handle{handle}, m_released{false}
+    : m_key_bytes{},
+      m_pkey{std::move(pkey)},
+      m_handle{handle},
+      m_released{false},
+      m_agreement_key_validated{false}
 {
 }
 
@@ -93,9 +101,25 @@ evp_pkey_st* OpenSslKeyHandler::GetPkey() const noexcept
     return m_pkey.get();
 }
 
+bool OpenSslKeyHandler::IsAgreementKeyValidated() const noexcept
+{
+    return m_agreement_key_validated.load(std::memory_order_acquire);
+}
+
+void OpenSslKeyHandler::MarkAgreementKeyValidated() noexcept
+{
+    m_agreement_key_validated.store(true, std::memory_order_release);
+}
+
 ::score::crypto::Expected<key_management::SecureKeyBytes, ::score::crypto::daemon::common::DaemonErrorCode>
 OpenSslKeyHandler::Export() const
 {
+    // An agreed secret only feeds a KDF; it never leaves the daemon, whatever
+    // its permissions say.
+    if (m_handle.algorithm.id == ::score::crypto::Algorithm::kSharedSecret)
+    {
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kKeyNotExportable);
+    }
     if (!score::crypto::HasPermission(m_handle.permissions, score::crypto::KeyOperationPermission::kExport))
     {
         return ::score::crypto::make_unexpected(

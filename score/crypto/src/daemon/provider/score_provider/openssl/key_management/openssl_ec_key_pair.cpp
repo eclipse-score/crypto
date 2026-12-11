@@ -16,16 +16,21 @@
 #include "score/crypto/src/daemon/common/algorithm_info.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/detail/openssl_algorithm_info.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/detail/openssl_asymmetric_key.hpp"
+#include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/detail/openssl_error_log.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/detail/openssl_key_handle.hpp"
 
-#include <openssl/core_names.h>  // OSSL_PKEY_PARAM_GROUP_NAME, OSSL_PKEY_PARAM_PUB_KEY
+#include <openssl/core_names.h>  // OSSL_PKEY_PARAM_GROUP_NAME, OSSL_PKEY_PARAM_PUB_KEY, OSSL_PKEY_PARAM_EC_ENCODING
+#include <openssl/err.h>         // ERR_clear_error
 #include <openssl/evp.h>         // EVP_PKEY_CTX_set_params, EVP_PKEY_fromdata, EVP_PKEY_get_group_name
 #include <openssl/params.h>      // OSSL_PARAM
+#include <openssl/x509.h>        // d2i_PUBKEY
 
 #include "score/mw/log/logging.h"
 
 #include <array>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -46,23 +51,43 @@ struct EcGroup
 /// Holds every OpenSSL group name with its terminating NUL; a longer name reads as a mismatch.
 constexpr std::size_t kGroupNameBufferSize = 64U;
 
+/// Holds "named_curve" or "explicit" with its terminating NUL; a longer value reads as a mismatch.
+constexpr std::size_t kEncodingBufferSize = 32U;
+
+/// The group of any ECC row on a supported curve, including key agreement rows.
+std::optional<EcGroup> CurveGroup(const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
+{
+    if (algorithm.key_type != ::score::crypto::KeyType::kEcc)
+    {
+        return std::nullopt;
+    }
+    const char* const group_name = detail::ToOpenSslGroupName(algorithm.curve);
+    if (group_name == nullptr)
+    {
+        return std::nullopt;
+    }
+    return EcGroup{std::string_view{group_name}, ::score::crypto::daemon::common::EcFieldSize(algorithm)};
+}
+
 ::score::crypto::Expected<EcGroup, ::score::crypto::daemon::common::DaemonErrorCode> LookupEcGroup(
     const ::score::crypto::AlgorithmDescriptor& algorithm)
 {
-    if (!IsEcKeySupported(algorithm))
+    const auto group = CurveGroup(algorithm);
+    if (!IsEcKeySupported(algorithm) || !group.has_value())
     {
         score::mw::log::LogError() << kLogPrefix << "no supported curve for algorithm '" << algorithm.name << "'";
         return ::score::crypto::make_unexpected(
             ::score::crypto::daemon::common::DaemonErrorCode::kUnsupportedAlgorithm);
     }
-    return EcGroup{std::string_view{detail::ToOpenSslGroupName(algorithm.curve)},
-                   ::score::crypto::daemon::common::EcFieldSize(algorithm)};
+    return *group;
 }
 
-/// SEC1 tag of an uncompressed EC point; compressed (0x02/0x03) and hybrid (0x06/0x07) points are refused.
+/// SEC1 tags of an uncompressed and a compressed EC point; hybrid points (0x06/0x07) are refused.
 constexpr std::uint8_t kUncompressedPointTag = 0x04U;
+constexpr std::uint8_t kCompressedEvenPointTag = 0x02U;
+constexpr std::uint8_t kCompressedOddPointTag = 0x03U;
 
-/// Builds an EC public key on @p group_name from the uncompressed point @p point.
+/// Builds an EC public key on @p group_name from the SEC1 point @p point.
 ///
 /// @return The key, or null when OpenSSL rejects the point or it does not lie on the curve.
 EvpPkeyPtr BuildEcPublicKeyFromRawPoint(std::string_view group_name,
@@ -94,8 +119,8 @@ EvpPkeyPtr BuildEcPublicKeyFromRawPoint(std::string_view group_name,
         return EvpPkeyPtr{};
     }
 
-    // EVP_PKEY_fromdata accepts the encoding without proving the point lies on
-    // the curve, and an off-curve point opens an invalid-curve attack.
+    // Do not rely on the decoder alone to prove the point lies on the curve;
+    // an off-curve point opens an invalid-curve attack.
     const detail::EvpPkeyCtxPtr check_ctx{EVP_PKEY_CTX_new_from_pkey(nullptr, owned_pkey.get(), nullptr)};
     if (!check_ctx || (EVP_PKEY_public_check(check_ctx.get()) != 1))
     {
@@ -104,39 +129,138 @@ EvpPkeyPtr BuildEcPublicKeyFromRawPoint(std::string_view group_name,
     return owned_pkey;
 }
 
-/// Imports the uncompressed SEC1 point of a public key on the curve of @p group.
+/// Decodes a SEC1 uncompressed (0x04||X||Y) or compressed (0x02/0x03||X) point on @p group.
+///
+/// The length must match the tag exactly, so truncated, padded and hybrid
+/// encodings fail before OpenSSL sees them. Decompression rejects an X that
+/// is not below the field prime or has no square root on the curve.
+/// @return The validated public key, or kInvalidFormat (also for a null or empty @p point).
+::score::crypto::Expected<EvpPkeyPtr, ::score::crypto::daemon::common::DaemonErrorCode>
+ParseRawEcPoint(const EcGroup& group, const std::uint8_t* point, std::size_t point_len, std::string_view operation)
+{
+    if ((point == nullptr) || (point_len == 0U))
+    {
+        score::mw::log::LogError() << kLogPrefix << operation << ": empty point";
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
+    }
+    const std::size_t uncompressed_len = 1U + (2U * group.field_size);
+    const std::size_t compressed_len = 1U + group.field_size;
+    const std::uint8_t tag = point[0];
+    const bool uncompressed = (tag == kUncompressedPointTag) && (point_len == uncompressed_len);
+    const bool compressed =
+        ((tag == kCompressedEvenPointTag) || (tag == kCompressedOddPointTag)) && (point_len == compressed_len);
+    if (!uncompressed && !compressed)
+    {
+        score::mw::log::LogError() << kLogPrefix << operation << ": expected a " << uncompressed_len
+                                   << "-byte uncompressed (0x04) or " << compressed_len
+                                   << "-byte compressed (0x02/0x03) " << std::string{group.openssl_group_name}
+                                   << " point, got " << point_len << " bytes with lead byte 0x"
+                                   << score::mw::log::LogHex8{tag};
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
+    }
+
+    ERR_clear_error();
+    EvpPkeyPtr pkey = BuildEcPublicKeyFromRawPoint(group.openssl_group_name, point, point_len);
+    if (!pkey)
+    {
+        detail::LogOpenSslErrors(kLogPrefix, operation);
+        score::mw::log::LogError() << kLogPrefix << operation << ": point is not a valid public key on curve "
+                                   << std::string{group.openssl_group_name};
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
+    }
+    return pkey;
+}
+
+/// Whether @p pkey carries its curve as a named-curve OID rather than explicit parameters.
+bool HasNamedCurveEncoding(const EVP_PKEY* pkey) noexcept
+{
+    std::array<char, kEncodingBufferSize> encoding{};
+    std::size_t encoding_size = 0U;
+    const bool encoding_read =
+        (EVP_PKEY_get_utf8_string_param(
+             pkey, OSSL_PKEY_PARAM_EC_ENCODING, encoding.data(), encoding.size(), &encoding_size) == 1) &&
+        (encoding_size < encoding.size());
+    return encoding_read &&
+           (std::string_view{encoding.data(), encoding_size} == std::string_view{OSSL_PKEY_EC_ENCODING_GROUP});
+}
+
+/// Decodes exactly one DER SubjectPublicKeyInfo of an EC key on the named curve @p group.
+::score::crypto::Expected<EvpPkeyPtr, ::score::crypto::daemon::common::DaemonErrorCode> ParseDerEcPublicKey(
+    const EcGroup& group,
+    const ::score::crypto::AlgorithmDescriptor& curve_row,
+    const std::uint8_t* data,
+    std::size_t size)
+{
+    using Error = ::score::crypto::daemon::common::DaemonErrorCode;
+
+    if (size > static_cast<std::size_t>(std::numeric_limits<long>::max()))
+    {
+        score::mw::log::LogError() << kLogPrefix << "ParseEcPublicKey: DER public key is too large";
+        return ::score::crypto::make_unexpected(Error::kInvalidArgument);
+    }
+
+    // Only a public key is accepted; never fall back to a private-key decoder.
+    ERR_clear_error();
+    const unsigned char* cursor = data;
+    EvpPkeyPtr pkey{d2i_PUBKEY(nullptr, &cursor, static_cast<long>(size))};
+    if (!pkey)
+    {
+        detail::LogOpenSslErrors(kLogPrefix, "ParseEcPublicKey: d2i_PUBKEY");
+        return ::score::crypto::make_unexpected(Error::kInvalidFormat);
+    }
+    if (cursor != data + size)
+    {
+        score::mw::log::LogError() << kLogPrefix << "ParseEcPublicKey: DER public key contains trailing data";
+        return ::score::crypto::make_unexpected(Error::kInvalidFormat);
+    }
+    if (EVP_PKEY_is_a(pkey.get(), "EC") != 1)
+    {
+        score::mw::log::LogError() << kLogPrefix << "ParseEcPublicKey: DER public key is not an EC key";
+        return ::score::crypto::make_unexpected(Error::kIncompatibleKeyType);
+    }
+    // Explicit curve parameters may describe a weak or crafted curve even when
+    // OpenSSL matches them to a known group name; accept named curves only.
+    if (!HasNamedCurveEncoding(pkey.get()))
+    {
+        ERR_clear_error();
+        score::mw::log::LogError() << kLogPrefix << "ParseEcPublicKey: DER public key uses explicit curve parameters";
+        return ::score::crypto::make_unexpected(Error::kInvalidFormat);
+    }
+    if (!IsEcKeyOnCurve(pkey.get(), curve_row))
+    {
+        ERR_clear_error();
+        score::mw::log::LogError() << kLogPrefix << "ParseEcPublicKey: DER public key is not on curve "
+                                   << std::string{group.openssl_group_name};
+        return ::score::crypto::make_unexpected(Error::kIncompatibleKeyType);
+    }
+
+    ERR_clear_error();
+    const detail::EvpPkeyCtxPtr check_ctx{EVP_PKEY_CTX_new_from_pkey(nullptr, pkey.get(), nullptr)};
+    if (!check_ctx)
+    {
+        detail::LogOpenSslErrors(kLogPrefix, "ParseEcPublicKey: EVP_PKEY_CTX_new_from_pkey");
+        return ::score::crypto::make_unexpected(Error::kAllocationFailed);
+    }
+    if ((EVP_PKEY_param_check(check_ctx.get()) != 1) || (EVP_PKEY_public_check(check_ctx.get()) != 1))
+    {
+        detail::LogOpenSslErrors(kLogPrefix, "ParseEcPublicKey: public key validation");
+        return ::score::crypto::make_unexpected(Error::kInvalidFormat);
+    }
+    return pkey;
+}
+
+/// Imports the SEC1 point of a public key on the curve of @p group.
 ::score::crypto::Expected<key_management::IKeyHandler::Sptr, ::score::crypto::daemon::common::DaemonErrorCode>
 ImportRawEcPublicKey(common::ProviderId provider_id,
                      const key_management::KeyImportRequest& request,
                      const EcGroup& group)
 {
-    // The length is fixed by the curve, so a compressed or truncated point fails here, before OpenSSL sees it.
-    const std::size_t expected_len = 1U + (2U * group.field_size);
-    if (request.key_data_size != expected_len)
+    auto parsed = ParseRawEcPoint(group, request.key_data, request.key_data_size, "ImportRawEcPublicKey");
+    if (!parsed.has_value())
     {
-        score::mw::log::LogError() << kLogPrefix << "ImportRawEcPublicKey: expected " << expected_len
-                                   << " bytes for an uncompressed " << std::string{group.openssl_group_name}
-                                   << " point, got " << request.key_data_size;
-        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
+        return ::score::crypto::make_unexpected(parsed.error());
     }
-
-    // A hybrid point (0x06/0x07) has the uncompressed length but another encoding.
-    if (request.key_data[0] != kUncompressedPointTag)
-    {
-        score::mw::log::LogError() << kLogPrefix
-                                   << "ImportRawEcPublicKey: point is not uncompressed (0x04); lead byte 0x"
-                                   << score::mw::log::LogHex8{request.key_data[0]};
-        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
-    }
-
-    EvpPkeyPtr owned_pkey =
-        BuildEcPublicKeyFromRawPoint(group.openssl_group_name, request.key_data, request.key_data_size);
-    if (!owned_pkey)
-    {
-        score::mw::log::LogError() << kLogPrefix << "ImportRawEcPublicKey: point is not a valid public key on curve "
-                                   << std::string{group.openssl_group_name};
-        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
-    }
+    EvpPkeyPtr owned_pkey = std::move(parsed.value());
 
     // No private scalar arrives, so only the public half carries the slot's grant.
     auto handle = detail::MakeKeyHandle(provider_id,
@@ -225,8 +349,59 @@ ImportRawEcPublicKey(common::ProviderId provider_id,
 
 bool IsEcKeySupported(const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
 {
+    // An agreement row names a scheme, not key material.
     return (algorithm.key_type == ::score::crypto::KeyType::kEcc) &&
+           (algorithm.category != ::score::crypto::AlgorithmCategory::kKeyAgreement) &&
            (detail::ToOpenSslGroupName(algorithm.curve) != nullptr);
+}
+
+bool IsEcKeyOnCurve(const evp_pkey_st* pkey, const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
+{
+    const auto group = CurveGroup(algorithm);
+    if ((pkey == nullptr) || !group.has_value() || (EVP_PKEY_is_a(pkey, "EC") != 1))
+    {
+        return false;
+    }
+    std::array<char, kGroupNameBufferSize> group_name{};
+    std::size_t group_name_size = 0U;
+    const bool group_name_read =
+        (EVP_PKEY_get_group_name(pkey, group_name.data(), group_name.size(), &group_name_size) == 1) &&
+        (group_name_size < group_name.size());
+    return group_name_read && (std::string_view{group_name.data(), group_name_size} == group->openssl_group_name);
+}
+
+::score::crypto::Expected<EvpPkeyPtr, ::score::crypto::daemon::common::DaemonErrorCode> ParseEcPublicKey(
+    const ::score::crypto::AlgorithmDescriptor& curve_row,
+    const std::uint8_t* data,
+    std::size_t size,
+    score::crypto::FormatType format)
+{
+    using Error = ::score::crypto::daemon::common::DaemonErrorCode;
+
+    if ((data == nullptr) || (size == 0U))
+    {
+        score::mw::log::LogError() << kLogPrefix << "ParseEcPublicKey: empty public key";
+        return ::score::crypto::make_unexpected(Error::kInvalidArgument);
+    }
+    const auto group = CurveGroup(curve_row);
+    if (!group.has_value())
+    {
+        score::mw::log::LogError() << kLogPrefix << "ParseEcPublicKey: no supported curve for algorithm '"
+                                   << curve_row.name << "'";
+        return ::score::crypto::make_unexpected(Error::kUnsupportedAlgorithm);
+    }
+
+    if (format == score::crypto::FormatType::kRaw)
+    {
+        return ParseRawEcPoint(*group, data, size, "ParseEcPublicKey");
+    }
+    if (format == score::crypto::FormatType::kDer)
+    {
+        return ParseDerEcPublicKey(*group, curve_row, data, size);
+    }
+    score::mw::log::LogError() << kLogPrefix
+                               << "ParseEcPublicKey: only raw SEC1 points and DER public keys are supported";
+    return ::score::crypto::make_unexpected(Error::kInvalidFormat);
 }
 
 ::score::crypto::Expected<key_management::IKeyHandler::Sptr, ::score::crypto::daemon::common::DaemonErrorCode>
@@ -278,13 +453,7 @@ ImportEcKey(common::ProviderId provider_id, const key_management::KeyImportReque
         return ::score::crypto::make_unexpected(parsed.error());
     }
 
-    std::array<char, kGroupNameBufferSize> imported_group{};
-    std::size_t imported_group_size = 0U;
-    const bool group_name_read =
-        (EVP_PKEY_get_group_name(
-             parsed.value().pkey.get(), imported_group.data(), imported_group.size(), &imported_group_size) == 1) &&
-        (imported_group_size < imported_group.size());
-    if (!group_name_read || (std::string_view{imported_group.data(), imported_group_size} != group->openssl_group_name))
+    if (!IsEcKeyOnCurve(parsed.value().pkey.get(), request.algorithm))
     {
         score::mw::log::LogError() << kLogPrefix << "ImportEcKey: parsed key is on an incompatible curve";
         return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kIncompatibleKeyType);
