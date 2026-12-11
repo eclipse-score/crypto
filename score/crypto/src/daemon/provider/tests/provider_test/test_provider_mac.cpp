@@ -327,23 +327,21 @@ TEST_F(ProviderMacTest, RejectsMalformedStreamingRequestsAndKeepsStream)
     EXPECT_EQ(tag, kTagAbc);
 }
 
-TEST_F(ProviderMacTest, SingleShotIsRejectedWhileStreamIsActive)
+TEST_F(ProviderMacTest, SingleShotIsRejectedWhileAStreamIsOpenAndLeavesTheStreamIntact)
 {
-    ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
-
     Bytes tag(kTagSize);
+    ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
     ExpectError(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), common::DaemonErrorCode::kOperationInProgress);
+
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+    ExpectError(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), common::DaemonErrorCode::kOperationInProgress);
+
+    ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag)}), kTagSize);
+    EXPECT_EQ(tag, kTagAbc);
 }
 
-TEST_F(ProviderMacTest, SingleShotAfterInitEndsTheStream)
+TEST_F(ProviderMacTest, UpdateWithoutInitIsRejected)
 {
-    ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-
-    Bytes tag(kTagSize);
-    ExpectSize(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
-
     ExpectError(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}), common::DaemonErrorCode::kInvalidStreamOperation);
 }
 

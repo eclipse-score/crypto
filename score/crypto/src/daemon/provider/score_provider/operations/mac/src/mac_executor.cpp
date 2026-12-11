@@ -53,15 +53,11 @@ Expected<ResponseParameters, DaemonErrorCode> MacExecutor::Execute(ScoreMacHandl
 
     if (operationId.operationAction == handler::mac_handler_operations::MAC_SS)
     {
-        if (handler.GetOperationState() == StreamOperationState::STREAM_ACTIVE)
+        if (handler.GetOperationState() != StreamOperationState::IDLE)
         {
             return make_unexpected(DaemonErrorCode::kOperationInProgress);
         }
-        auto result = ExecuteSingleShot(handler, request);
-        // A single-shot always ends the stream, so the context is left reusable
-        // even when the operation failed part-way through.
-        handler.SetOperationState(StreamOperationState::IDLE);
-        return result;
+        return ExecuteSingleShot(handler, request);
     }
 
     if (operationId.operationAction == handler::mac_handler_operations::MAC_VERIFY)

@@ -140,7 +140,6 @@ OpenSslHmacHandler::InitializeContext(const ::score::crypto::daemon::common::Ini
         }
 
         m_bound_key = init_params.bound_key_handler;
-        m_state = StreamOperationState::STREAM_INITIALIZED;
     }
 
     return std::monostate{};

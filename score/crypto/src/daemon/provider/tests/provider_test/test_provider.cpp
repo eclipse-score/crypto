@@ -333,7 +333,7 @@ TEST_F(ProviderHashTest, ReportsHashStreamStateViolations)
         << "Init on an active stream must restart it";
 }
 
-TEST_F(ProviderHashTest, SingleShotEndsAnInitializedStreamAndIsRejectedWhileOneIsActive)
+TEST_F(ProviderHashTest, SingleShotIsRejectedWhileAStreamIsOpenAndLeavesTheStreamIntact)
 {
     auto factory = provider_->GetCryptoHandlerFactory();
     ASSERT_NE(factory, nullptr);
@@ -343,42 +343,38 @@ TEST_F(ProviderHashTest, SingleShotEndsAnInitializedStreamAndIsRejectedWhileOneI
     ASSERT_TRUE(hashHandler->InitializeContext(score::crypto::daemon::common::InitializationParams{}).has_value());
 
     const std::array<std::uint8_t, 1U> input{0x42U};
-    std::array<std::uint8_t, 32U> output{};
+    std::array<std::uint8_t, 32U> singleShotOutput{};
+    std::array<std::uint8_t, 32U> streamOutput{};
     const common::RequestParameters singleShot{
         score::cpp::span<const std::uint8_t>{input.data(), input.size()},
-        score::cpp::span<std::uint8_t>{output.data(), output.size()},
+        score::cpp::span<std::uint8_t>{singleShotOutput.data(), singleShotOutput.size()},
     };
     const common::RequestParameters update{
         score::cpp::span<const std::uint8_t>{input.data(), input.size()},
+    };
+    const common::RequestParameters finalize{
+        score::cpp::span<std::uint8_t>{streamOutput.data(), streamOutput.size()},
     };
     const auto execute = [&hashHandler](common::OperationAction action, common::RequestParameters request) {
         return hashHandler->Execute(MakeHashOp(action), request);
     };
 
     ASSERT_TRUE(execute(ops::HASH_INIT, {}).has_value());
-    ASSERT_TRUE(execute(ops::HASH_UPDATE, update).has_value());
-    const auto whileActive = execute(ops::HASH_SS, singleShot);
-    ASSERT_FALSE(whileActive.has_value());
-    EXPECT_EQ(whileActive.error(), common::DaemonErrorCode::kOperationInProgress);
-
-    ASSERT_TRUE(execute(ops::HASH_INIT, {}).has_value());
     const auto afterInit = execute(ops::HASH_SS, singleShot);
-    ASSERT_TRUE(afterInit.has_value());
-    ASSERT_EQ(afterInit.value().size(), 1U);
-    EXPECT_EQ(std::get<std::uint64_t>(afterInit.value()[0]), 32U);
+    ASSERT_FALSE(afterInit.has_value());
+    EXPECT_EQ(afterInit.error(), common::DaemonErrorCode::kOperationInProgress);
 
-    const auto updateAfterSingleShot = execute(ops::HASH_UPDATE, update);
-    ASSERT_FALSE(updateAfterSingleShot.has_value());
-    EXPECT_EQ(updateAfterSingleShot.error(), common::DaemonErrorCode::kStreamNotInitialized);
+    ASSERT_TRUE(execute(ops::HASH_UPDATE, update).has_value()) << "A rejected single-shot must not end the stream";
+    const auto afterUpdate = execute(ops::HASH_SS, singleShot);
+    ASSERT_FALSE(afterUpdate.has_value());
+    EXPECT_EQ(afterUpdate.error(), common::DaemonErrorCode::kOperationInProgress);
+    ASSERT_TRUE(execute(ops::HASH_FINALIZE, finalize).has_value());
 
-    ASSERT_TRUE(execute(ops::HASH_INIT, {}).has_value());
-    const auto malformed = execute(ops::HASH_SS, {singleShot[0], singleShot[1], std::uint64_t{1U}});
-    ASSERT_FALSE(malformed.has_value());
-    EXPECT_EQ(malformed.error(), common::DaemonErrorCode::kInvalidArgument);
-    const auto updateAfterMalformed = execute(ops::HASH_UPDATE, update);
-    ASSERT_FALSE(updateAfterMalformed.has_value());
-    EXPECT_EQ(updateAfterMalformed.error(), common::DaemonErrorCode::kStreamNotInitialized)
-        << "A malformed single-shot still ends the stream";
+    const auto afterFinalize = execute(ops::HASH_SS, singleShot);
+    ASSERT_TRUE(afterFinalize.has_value());
+    ASSERT_EQ(afterFinalize.value().size(), 1U);
+    EXPECT_EQ(std::get<std::uint64_t>(afterFinalize.value()[0]), 32U);
+    EXPECT_EQ(singleShotOutput, streamOutput);
 }
 
 TEST_F(ProviderHashTest, RejectsMalformedRequestsBeforeProviderExecutionAndPreservesStreamState)
@@ -417,7 +413,6 @@ TEST_F(ProviderHashTest, RejectsMalformedRequestsBeforeProviderExecutionAndPrese
 
     // Request-shape validation happens before invoking the provider. This test
     // does not imply that provider or transport failures preserve stream state.
-    // HASH_SS is the exception: it ends the stream even for a malformed request.
     common::RequestParameters invalidUpdate{
         score::cpp::span<const std::uint8_t>{input.data(), input.size()},
         std::uint64_t{1U},

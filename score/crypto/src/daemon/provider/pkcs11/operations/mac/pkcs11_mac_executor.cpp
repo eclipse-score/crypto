@@ -51,22 +51,20 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
 {
     namespace ops = handler::mac_handler_operations;
     const bool use_verify = (ctx.operation_mode == score::crypto::OperationMode::kVerify);
+    nextState = currentState;
 
     if (operationAction == ops::MAC_SS)
     {
-        // Only STREAM_ACTIVE holds a token operation.
-        // The single-shot starts its own.
-        if (currentState == StreamOperationState::STREAM_ACTIVE)
+        if (currentState != StreamOperationState::IDLE)
         {
             return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kOperationInProgress);
         }
-        nextState = StreamOperationState::IDLE;
         return use_verify ? ExecuteVerifySingleShot(ctx.session, ctx.mechanism, ctx.key_object, ctx.mac_size, request)
                           : ExecuteSignSingleShot(ctx.session, ctx.mechanism, ctx.key_object, ctx.mac_size, request);
     }
     if (operationAction == ops::MAC_INIT)
     {
-        return HandleInit(ctx, currentState, nextState);
+        return HandleInit(ctx, use_verify, currentState, nextState);
     }
     if (operationAction == ops::MAC_UPDATE)
     {
@@ -88,31 +86,27 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
 // Per-action helpers
 // ---------------------------------------------------------------------------
 
-Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::EnsureInitialized(
-    CK_SESSION_HANDLE session,
-    CK_MECHANISM& mechanism,
-    CK_OBJECT_HANDLE key_object,
-    bool use_verify,
-    StreamOperationState currentState) noexcept
-{
-    if (currentState != StreamOperationState::STREAM_INITIALIZED)
-    {
-        return std::monostate{};  // already initialised via MAC_INIT
-    }
-    return use_verify ? ExecuteVerifyInit(session, mechanism, key_object)
-                      : ExecuteSignInit(session, mechanism, key_object);
-}
-
 Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::HandleInit(
     Pkcs11MacExecutionContext& ctx,
+    bool use_verify,
     StreamOperationState currentState,
     StreamOperationState& nextState) noexcept
 {
-    if (currentState == StreamOperationState::STREAM_ACTIVE)
+    if (currentState != StreamOperationState::IDLE)
     {
-        Abort(ctx.session, ctx.operation_mode);
+        const auto ended = Abort(ctx.session, ctx.operation_mode);
+        if (!ended.has_value())
+        {
+            return make_unexpected(ended.error());
+        }
     }
-    // The token operation starts on first use, so a single-shot may still follow.
+    auto init_res = use_verify ? ExecuteVerifyInit(ctx.session, ctx.mechanism, ctx.key_object)
+                               : ExecuteSignInit(ctx.session, ctx.mechanism, ctx.key_object);
+    if (!init_res.has_value())
+    {
+        nextState = StreamOperationState::IDLE;
+        return make_unexpected(init_res.error());
+    }
     nextState = StreamOperationState::STREAM_INITIALIZED;
     return ResponseParameters{};
 }
@@ -124,29 +118,31 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     StreamOperationState& nextState,
     RequestParameters& request) noexcept
 {
+    StreamOperationState streamState{currentState};
     const auto validation =
-        ValidateStreamTransition(handler::mac_handler_operations::MAC_UPDATE, currentState, nextState);
+        ValidateStreamTransition(handler::mac_handler_operations::MAC_UPDATE, currentState, streamState);
     if (!validation.has_value())
     {
         return make_unexpected(validation.error());
     }
-    auto init_res = EnsureInitialized(ctx.session, ctx.mechanism, ctx.key_object, use_verify, currentState);
-    if (!init_res.has_value())
+    if (request.empty())
     {
-        nextState = currentState;
-        return make_unexpected(init_res.error());
+        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
     }
-    auto result = use_verify ? ExecuteVerifyUpdate(ctx.session, request) : ExecuteSignUpdate(ctx.session, request);
+    const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0], true);
+    if (!inputSpan.has_value())
+    {
+        return make_unexpected(inputSpan.error());
+    }
+
+    auto result = use_verify ? ExecuteVerifyUpdate(ctx.session, inputSpan.value())
+                             : ExecuteSignUpdate(ctx.session, inputSpan.value());
     if (!result.has_value())
     {
-        nextState = currentState;
-        // A request rejected before the update call leaves the operation this call started open.
-        if (currentState == StreamOperationState::STREAM_INITIALIZED)
-        {
-            Abort(ctx.session, ctx.operation_mode);
-        }
+        nextState = EndFailedOperation(ctx, currentState);
         return make_unexpected(result.error());
     }
+    nextState = streamState;
     return ResponseParameters{};
 }
 
@@ -162,28 +158,29 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidOperation);
     }
+    StreamOperationState streamState{currentState};
     const auto validation =
-        ValidateStreamTransition(handler::mac_handler_operations::MAC_FINALIZE, currentState, nextState);
+        ValidateStreamTransition(handler::mac_handler_operations::MAC_FINALIZE, currentState, streamState);
     if (!validation.has_value())
     {
         return make_unexpected(validation.error());
     }
-    auto init_res = EnsureInitialized(ctx.session, ctx.mechanism, ctx.key_object, false, currentState);
-    if (!init_res.has_value())
+    if (request.empty())
     {
-        nextState = currentState;
-        return make_unexpected(init_res.error());
+        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
     }
-    auto result = ExecuteSignFinal(ctx.session, ctx.mac_size, request);
-    if (!result.has_value())
+    const auto outputSpan = CheckAndGetSpan<uint8_t>(request[0]);
+    if (!outputSpan.has_value())
     {
-        nextState = currentState;
-        // A request rejected before C_SignFinal leaves the operation this call started open.
-        if (currentState == StreamOperationState::STREAM_INITIALIZED)
-        {
-            Abort(ctx.session, ctx.operation_mode);
-        }
+        return make_unexpected(outputSpan.error());
     }
+    if (outputSpan.value().size() < ctx.mac_size)
+    {
+        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientBufferSize);
+    }
+
+    auto result = ExecuteSignFinal(ctx.session, outputSpan.value());
+    nextState = result.has_value() ? streamState : EndFailedOperation(ctx, currentState);
     return result;
 }
 
@@ -198,66 +195,72 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kStreamNotInitialized);
     }
-    nextState = StreamOperationState::IDLE;
-
-    if (use_verify)
+    if (request.empty())
     {
-        // C_Verify* path: perform deferred init if MAC_INIT was skipped, then finalise.
-        if (request.empty())
-        {
-            return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
-        }
-        const auto tagSpan = CheckAndGetSpan<const uint8_t>(request[0]);
-        if (!tagSpan.has_value())
-        {
-            return make_unexpected(tagSpan.error());
-        }
-        if (tagSpan.value().size() != ctx.mac_size)
-        {
-            return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
-        }
-        auto init_res = EnsureInitialized(ctx.session, ctx.mechanism, ctx.key_object, true, currentState);
-        if (!init_res.has_value())
-        {
-            return make_unexpected(init_res.error());
-        }
-        return ExecuteVerifyFinal(ctx.session, tagSpan.value().data(), tagSpan.value().size());
+        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
+    }
+    const auto tagSpan = CheckAndGetSpan<const uint8_t>(request[0]);
+    if (!tagSpan.has_value())
+    {
+        return make_unexpected(tagSpan.error());
+    }
+    if (tagSpan.value().size() != ctx.mac_size)
+    {
+        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
     }
 
-    // C_Sign* path: compute tag via C_SignFinal then constant-time compare.
-    const bool need_init = (currentState == StreamOperationState::STREAM_INITIALIZED);
-    return ExecuteSignVerify(ctx.session, ctx.mechanism, ctx.key_object, ctx.mac_size, need_init, request);
+    // C_Verify* compares the tag inside the token.
+    // C_Sign* computes the tag, and the executor compares it in constant time.
+    auto result = use_verify ? ExecuteVerifyFinal(ctx.session, tagSpan.value().data(), tagSpan.value().size())
+                             : ExecuteSignVerify(ctx.session, ctx.mac_size, tagSpan.value());
+    nextState = result.has_value() ? StreamOperationState::IDLE : EndFailedOperation(ctx, currentState);
+    return result;
+}
+
+StreamOperationState Pkcs11MacExecutor::EndFailedOperation(Pkcs11MacExecutionContext& ctx,
+                                                           StreamOperationState currentState) noexcept
+{
+    return Abort(ctx.session, ctx.operation_mode).has_value() ? StreamOperationState::IDLE : currentState;
 }
 
 // ---------------------------------------------------------------------------
 // Abort
 // ---------------------------------------------------------------------------
 
-void Pkcs11MacExecutor::Abort(CK_SESSION_HANDLE session, score::crypto::OperationMode operation_mode) noexcept
+Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::Abort(
+    CK_SESSION_HANDLE session,
+    score::crypto::OperationMode operation_mode) noexcept
 {
     if (m_functionList == nullptr)
     {
-        return;
+        return std::monostate{};
     }
 
     if (operation_mode == score::crypto::OperationMode::kVerify)
     {
-        // Abort an active C_Verify* operation by calling C_VerifyFinal with a dummy tag.
-        // C_VerifyFinal terminates the active operation regardless of whether the tag
-        // matches; CKR_SIGNATURE_INVALID or CKR_OK are both acceptable — the goal is
-        // to return the session to IDLE state.
+        // C_VerifyFinal with a dummy tag ends the operation whether or not the tag matches.
         constexpr CK_ULONG kDummyTagLen{64U};
         CK_BYTE dummy_tag[kDummyTagLen]{};
-        (void)m_functionList->C_VerifyFinal(session, dummy_tag, kDummyTagLen);
-        return;
+        const CK_RV rv = m_functionList->C_VerifyFinal(session, dummy_tag, kDummyTagLen);
+        if ((rv == CKR_OK) || (rv == CKR_SIGNATURE_INVALID) || (rv == CKR_SIGNATURE_LEN_RANGE) ||
+            (rv == CKR_OPERATION_NOT_INITIALIZED))
+        {
+            return std::monostate{};
+        }
+        return make_unexpected(Pkcs11Module::MapErrorReturn(rv));
     }
 
-    // Abort an active C_Sign* operation by calling C_SignFinal with a real output buffer
-    // and discarding the result.  See original Abort() comment for rationale.
+    // C_SignFinal into a buffer large enough for any HMAC tag ends the operation.
+    // The tag is discarded.
     constexpr CK_ULONG kMaxHmacOutputBytes{64U};
     CK_BYTE output[kMaxHmacOutputBytes]{};
     CK_ULONG sig_len{kMaxHmacOutputBytes};
-    (void)m_functionList->C_SignFinal(session, output, &sig_len);
+    const CK_RV rv = m_functionList->C_SignFinal(session, output, &sig_len);
+    if ((rv == CKR_OK) || (rv == CKR_OPERATION_NOT_INITIALIZED))
+    {
+        return std::monostate{};
+    }
+    return make_unexpected(Pkcs11Module::MapErrorReturn(rv));
 }
 
 // ---------------------------------------------------------------------------
@@ -270,8 +273,7 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
     StreamOperationState currentState,
     StreamOperationState& nextState) noexcept
 {
-    // MAC_INIT is handled by HandleInit() and never reaches this validation;
-    // the shared mapping accepts it, the PKCS#11 flow does not route it here.
+    // MAC_INIT is handled by HandleInit() and never reaches this validation.
     const auto op = handler::mac_handler_operations::ToStreamOperation(action);
     if (!op.has_value())
     {
@@ -307,20 +309,10 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
 
 Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::ExecuteSignUpdate(
     CK_SESSION_HANDLE session,
-    RequestParameters& request) noexcept
+    score::cpp::span<const std::uint8_t> data) noexcept
 {
-    if (request.empty())
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
-    }
-
-    const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0], true);
-    if (!inputSpan.has_value())
-    {
-        return make_unexpected(inputSpan.error());
-    }
     // An empty chunk adds nothing to the MAC; skipping it spares the token a null pPart.
-    if (inputSpan.value().empty())
+    if (data.empty())
     {
         return std::monostate{};
     }
@@ -328,9 +320,8 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
     // MISRA C++:2023 Rule 8.2.3 deviation — C_SignUpdate requires non-const pPart;
     // PKCS#11 spec guarantees it will not modify the data.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    CK_BYTE_PTR p =
-        const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(inputSpan.value().data())));
-    const CK_RV rv = m_functionList->C_SignUpdate(session, p, static_cast<CK_ULONG>(inputSpan.value().size()));
+    CK_BYTE_PTR p = const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(data.data())));
+    const CK_RV rv = m_functionList->C_SignUpdate(session, p, static_cast<CK_ULONG>(data.size()));
     if (rv != CKR_OK)
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
@@ -340,28 +331,10 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
 
 Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::ExecuteSignFinal(
     CK_SESSION_HANDLE session,
-    std::size_t mac_size,
-    RequestParameters& request) noexcept
+    score::cpp::span<std::uint8_t> tag) noexcept
 {
-    if (request.empty())
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
-    }
-
-    const auto outputSpan = CheckAndGetSpan<uint8_t>(request[0]);
-    if (!outputSpan.has_value())
-    {
-        return make_unexpected(outputSpan.error());
-    }
-
-    if (outputSpan.value().size() < mac_size)
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientBufferSize);
-    }
-
-    CK_ULONG sig_len = static_cast<CK_ULONG>(outputSpan.value().size());
-    const CK_RV rv =
-        m_functionList->C_SignFinal(session, static_cast<CK_BYTE_PTR>(outputSpan.value().data()), &sig_len);
+    CK_ULONG sig_len = static_cast<CK_ULONG>(tag.size());
+    const CK_RV rv = m_functionList->C_SignFinal(session, static_cast<CK_BYTE_PTR>(tag.data()), &sig_len);
     if (rv != CKR_OK)
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
@@ -431,44 +404,9 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
 
 Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::ExecuteSignVerify(
     CK_SESSION_HANDLE session,
-    CK_MECHANISM& mechanism,
-    CK_OBJECT_HANDLE key_object,
     std::size_t mac_size,
-    bool need_init,
-    RequestParameters& request) noexcept
+    score::cpp::span<const std::uint8_t> expected_tag) noexcept
 {
-    // MAC_VERIFY always carries exactly one parameter: the expected tag.
-    // The data to authenticate has already been submitted via MAC_UPDATE
-    // (C_SignUpdate) calls when need_init is false (STREAM_ACTIVE).
-    // When need_init is true (STREAM_INITIALIZED, i.e. MAC_INIT was skipped),
-    // this executes a verify of the empty message.
-    if (request.empty())
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
-    }
-
-    const auto tagSpan = CheckAndGetSpan<const uint8_t>(request[0]);
-    if (!tagSpan.has_value())
-    {
-        return make_unexpected(tagSpan.error());
-    }
-
-    if (tagSpan.value().size() != mac_size)
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
-    }
-
-    if (need_init)
-    {
-        // Direct path (STREAM_INITIALIZED): C_SignInit was never called (MAC_INIT was skipped).
-        // Initialise the sign context now; no data precedes this verify.
-        auto init_res = ExecuteSignInit(session, mechanism, key_object);
-        if (!init_res.has_value())
-        {
-            return make_unexpected(init_res.error());
-        }
-    }
-
     // Finalise the ongoing C_Sign* operation (all data was fed via C_SignUpdate)
     // and compare the computed tag against the expected one using constant-time.
     // This path is only reached when operation_mode == kGenerate (use_verify == false),
@@ -476,16 +414,16 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     std::vector<uint8_t> computed(mac_size, 0U);
     CK_ULONG sig_len = static_cast<CK_ULONG>(mac_size);
     const CK_RV rv = m_functionList->C_SignFinal(session, computed.data(), &sig_len);
-    if (rv != CKR_OK)
+    if ((rv != CKR_OK) || (static_cast<std::size_t>(sig_len) != mac_size))
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
     }
 
     // Constant-time comparison.
     uint8_t diff{0U};
-    for (std::size_t i = 0U; i < static_cast<std::size_t>(sig_len); ++i)
+    for (std::size_t i = 0U; i < mac_size; ++i)
     {
-        diff |= computed[i] ^ tagSpan.value()[i];
+        diff |= computed[i] ^ expected_tag[i];
     }
     ResponseParameters response;
     response.push_back(diff == 0U);
@@ -507,20 +445,10 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
 
 Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::ExecuteVerifyUpdate(
     CK_SESSION_HANDLE session,
-    RequestParameters& request) noexcept
+    score::cpp::span<const std::uint8_t> data) noexcept
 {
-    if (request.empty())
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
-    }
-
-    const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0], true);
-    if (!inputSpan.has_value())
-    {
-        return make_unexpected(inputSpan.error());
-    }
     // An empty chunk adds nothing to the MAC; skipping it spares the token a null pPart.
-    if (inputSpan.value().empty())
+    if (data.empty())
     {
         return std::monostate{};
     }
@@ -528,9 +456,8 @@ Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode> Pkcs11M
     // MISRA C++:2023 Rule 8.2.3 deviation — C_VerifyUpdate requires non-const pPart;
     // PKCS#11 spec guarantees it will not modify the data.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    CK_BYTE_PTR p =
-        const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(inputSpan.value().data())));
-    const CK_RV rv = m_functionList->C_VerifyUpdate(session, p, static_cast<CK_ULONG>(inputSpan.value().size()));
+    CK_BYTE_PTR p = const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(data.data())));
+    const CK_RV rv = m_functionList->C_VerifyUpdate(session, p, static_cast<CK_ULONG>(data.size()));
     if (rv != CKR_OK)
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
