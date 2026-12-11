@@ -68,6 +68,11 @@ class ScoreHandlerFactory : public handler::ICryptoHandlerFactory
     [[nodiscard]] virtual ::score::Result<score::crypto::daemon::common::Handler::Sptr> CreateCipherHandler(
         const AlgorithmDescriptor& algorithm);
 
+    /// Override in concrete provider to create an authenticated encryption (AEAD) handler.
+    /// Default returns unsupported.
+    [[nodiscard]] virtual ::score::Result<score::crypto::daemon::common::Handler::Sptr> CreateAeadHandler(
+        const AlgorithmDescriptor& algorithm);
+
     /// Override in concrete provider to create a signature generation handler.
     /// Default returns unsupported.
     [[nodiscard]] virtual ::score::Result<score::crypto::daemon::common::Handler::Sptr> CreateSignHandler(

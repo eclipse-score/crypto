@@ -46,6 +46,7 @@ inline constexpr std::string_view kCertScope = "CERT";
 inline constexpr std::string_view kHash = "HASH";
 inline constexpr std::string_view kMac = "MAC";
 inline constexpr std::string_view kCipher = "CIPHER";
+inline constexpr std::string_view kAead = "AEAD";
 inline constexpr std::string_view kSign = "SIGN";
 inline constexpr std::string_view kVerify = "VERIFY";
 inline constexpr std::string_view kRandom = "RANDOM";
@@ -106,7 +107,7 @@ static_assert(ScopeOf(kHash).empty(), "unscoped context types carry no scope");
     {
         return Permission::kVerify;
     }
-    if (context_type == context_types::kCipher)
+    if ((context_type == context_types::kCipher) || (context_type == context_types::kAead))
     {
         if (mode == ContextMode::kEncrypt)
         {
@@ -116,7 +117,7 @@ static_assert(ScopeOf(kHash).empty(), "unscoped context types carry no scope");
         {
             return Permission::kDecrypt;
         }
-        // A cipher context must say which direction it wants. A missing mode,
+        // A cipher or AEAD context must say which direction it wants. A missing mode,
         // or one from the MAC/signature vocabulary, is a malformed request;
         // demanding both bits fails closed, so a key granted only one direction
         // cannot slip through on a request that did not say which it wanted.

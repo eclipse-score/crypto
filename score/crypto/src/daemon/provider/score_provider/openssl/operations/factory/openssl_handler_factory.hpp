@@ -46,6 +46,8 @@ class OpenSslHandlerFactory final
         const AlgorithmDescriptor& algorithm) override;
     [[nodiscard]] ::score::Result<::score::crypto::daemon::common::Handler::Sptr> CreateCipherHandler(
         const AlgorithmDescriptor& algorithm) override;
+    [[nodiscard]] ::score::Result<::score::crypto::daemon::common::Handler::Sptr> CreateAeadHandler(
+        const AlgorithmDescriptor& algorithm) override;
     [[nodiscard]] ::score::Result<::score::crypto::daemon::common::Handler::Sptr> CreateSignHandler(
         const AlgorithmDescriptor& algorithm) override;
     [[nodiscard]] ::score::Result<::score::crypto::daemon::common::Handler::Sptr> CreateVerifyHandler(

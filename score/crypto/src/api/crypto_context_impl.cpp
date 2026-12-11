@@ -14,6 +14,7 @@
 #include "score/crypto/src/api/crypto_context_impl.hpp"
 
 #include "score/crypto/common/error_domain.hpp"
+#include "score/crypto/config/aead_context_config.hpp"
 #include "score/crypto/config/certificate_context_config.hpp"
 #include "score/crypto/config/cipher_context_config.hpp"
 #include "score/crypto/config/hash_context_config.hpp"
@@ -23,6 +24,7 @@
 #include "score/crypto/config/sign_context_config.hpp"
 #include "score/crypto/config/trust_store_management_context_config.hpp"
 #include "score/crypto/config/verify_signature_context_config.hpp"
+#include "score/crypto/contexts/src/aead_context_impl.hpp"
 #include "score/crypto/contexts/src/cert_management_context_impl.hpp"
 #include "score/crypto/contexts/src/cipher_context_impl.hpp"
 #include "score/crypto/contexts/src/hash_context_impl.hpp"
@@ -54,6 +56,7 @@
 #include <utility>
 
 // Full definitions needed for Result<unique_ptr<T>> return types
+#include "score/crypto/contexts/i_aead_context.hpp"
 #include "score/crypto/contexts/i_certificate_management_context.hpp"
 #include "score/crypto/contexts/i_cipher_context.hpp"
 #include "score/crypto/contexts/i_hash_context.hpp"
@@ -437,6 +440,33 @@ score::Result<std::unique_ptr<ICipherContext>> CryptoContextImpl::CreateCipherCo
     }
 
     return std::make_unique<CipherContextImpl>(
+        m_connection, context_id.value(), config.algorithm, m_transcoder, operation_timeout);
+}
+
+score::Result<std::unique_ptr<IAeadContext>> CryptoContextImpl::CreateAeadContext(const AeadContextConfig& config)
+{
+    auto key_check = ValidateOperationKey(config.key, "CreateAeadContext");
+    if (!key_check.has_value())
+    {
+        return score::Result<std::unique_ptr<IAeadContext>>{score::unexpect, key_check.error()};
+    }
+
+    ContextCreationRequest request{};
+    request.context_type = daemon_common::context_types::kAead;
+    request.algorithm = &config.algorithm;
+    request.provider_type = config.provider_type;
+    request.key_node_id = config.key.id;
+    request.mode = daemon_common::ToContextMode(config.direction);
+
+    const auto operation_timeout =
+        ResolveOperationTimeout(config.timeout_enabled, config.operation_timeout, m_default_operation_timeout);
+    auto context_id = CreateDaemonContext(m_connection, request, operation_timeout);
+    if (!context_id.has_value())
+    {
+        return score::Result<std::unique_ptr<IAeadContext>>{score::unexpect, context_id.error()};
+    }
+
+    return std::make_unique<AeadContextImpl>(
         m_connection, context_id.value(), config.algorithm, m_transcoder, operation_timeout);
 }
 

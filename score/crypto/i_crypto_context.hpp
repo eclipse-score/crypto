@@ -31,6 +31,7 @@ namespace crypto
 // requires forward declarations for parameter and return types.
 
 // Config types (used as const& parameters)
+class AeadContextConfig;
 class CertificateContextConfig;
 class CipherContextConfig;
 class HashContextConfig;
@@ -42,6 +43,7 @@ class TrustStoreManagementContextConfig;
 class VerifySignatureContextConfig;
 
 // Operation contexts (returned as std::unique_ptr)
+class IAeadContext;
 class ICertificateManagementContext;
 class ICipherContext;
 class IHashContext;
@@ -60,10 +62,8 @@ class IKeySlotObject;
 class ITrustStoreObject;
 
 // The following forward declarations are for contexts not yet active (IPC implementation pending).
-// class AeadContextConfig;
 // class CertificateVerificationContextConfig;
 // class CsrGenerationContextConfig;
-// class IAeadContext;
 // class ICertificateVerificationContext;
 // class ICsrGenerationContext;
 // class IProviderObject;
@@ -146,6 +146,12 @@ class ICryptoContext
     ///       second context to run the opposite direction with the same key.
     virtual score::Result<std::unique_ptr<ICipherContext>> CreateCipherContext(const CipherContextConfig& config) = 0;
 
+    /// @brief Creates an authenticated encryption (AEAD) context.
+    /// @param config AEAD configuration (algorithm + key + direction required)
+    /// @note The direction is fixed for the lifetime of the context.
+    ///       A second context runs the opposite direction with the same key.
+    virtual score::Result<std::unique_ptr<IAeadContext>> CreateAeadContext(const AeadContextConfig& config) = 0;
+
     /// @brief Creates a signature generation context.
     /// @param config Sign configuration (algorithm + private key required)
     virtual score::Result<std::unique_ptr<ISignContext>> CreateSignContext(const SignContextConfig& config) = 0;
@@ -177,9 +183,6 @@ class ICryptoContext
     // The following factory methods are declared but not yet active.
     // Each is implemented in score/crypto/future/contexts/
     // and will be moved here together with its IPC implementation.
-
-    // virtual score::Result<std::unique_ptr<IAeadContext>> CreateAeadContext(
-    //     const AeadContextConfig& config) = 0;
 
     // virtual score::Result<std::unique_ptr<ICertificateVerificationContext>> CreateCertificateVerificationContext(
     //     const CertificateVerificationContextConfig& config) = 0;

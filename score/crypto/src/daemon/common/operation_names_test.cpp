@@ -20,6 +20,7 @@
 #include "score/crypto/src/daemon/common/operation_names.hpp"
 
 #include "score/crypto/src/daemon/common/actors.hpp"
+#include "score/crypto/src/daemon/provider/handler/operations/aead_handler_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/cipher_handler_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/random_handler_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/sign_handler_operations.hpp"
@@ -32,6 +33,7 @@ namespace
 
 namespace common = score::crypto::daemon::common;
 namespace actors = score::crypto::daemon::common::actors;
+namespace aead_ops = score::crypto::daemon::provider::handler::aead_handler_operations;
 namespace cipher_ops = score::crypto::daemon::provider::handler::cipher_handler_operations;
 namespace sign_ops = score::crypto::daemon::provider::handler::sign_handler_operations;
 namespace verify_ops = score::crypto::daemon::provider::handler::verify_handler_operations;
@@ -106,6 +108,28 @@ TEST(OperationNamesTest, EveryActionOfTheNewActorsIsNamed)
     {
         EXPECT_TRUE(named(actors::OP_ACTOR_RANDOM_HANDLER, action)) << "random action " << action;
     }
+}
+
+TEST(OperationNamesTest, AeadActorAndActionsAreNamed)
+{
+    EXPECT_EQ(common::ActorName(actors::OP_ACTOR_AEAD_HANDLER), "AEAD_HANDLER");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_INIT), "AEAD_INIT");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_UPDATE_AAD), "AEAD_UPDATE_AAD");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_UPDATE), "AEAD_UPDATE");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_FINALIZE), "AEAD_FINALIZE");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_VERIFY_FINALIZE),
+              "AEAD_VERIFY_FINALIZE");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_RESET), "AEAD_RESET");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_ENCRYPT_SS), "AEAD_ENCRYPT_SS");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_DECRYPT_SS), "AEAD_DECRYPT_SS");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, aead_ops::AEAD_GET_TAG_SIZE), "AEAD_GET_TAG_SIZE");
+    EXPECT_EQ(common::ActionName(actors::OP_ACTOR_AEAD_HANDLER, 99U), "<unknown_aead_op>");
+}
+
+/// The AEAD actor number is a wire identifier and must not move.
+TEST(OperationNamesTest, AeadActorIdIsTwelve)
+{
+    EXPECT_EQ(actors::OP_ACTOR_AEAD_HANDLER, 12U);
 }
 
 /// The same action integer means different things under different actors.

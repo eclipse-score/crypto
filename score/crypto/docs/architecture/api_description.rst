@@ -112,7 +112,7 @@ The implicit conversion operator means a single
 
       auto guard = key_mgmt->GenerateKey(GenerateKeyParams{}.SetAlgorithm("AES-256")).value();
       CipherContextConfig config;
-      config.SetAlgorithm("AES-256-GCM").SetKey(guard).SetDirection(CipherDirection::kEncrypt);
+      config.SetAlgorithm("AES-256-CBC").SetKey(guard).SetDirection(CipherDirection::kEncrypt);
       auto cipher = ctx->CreateCipherContext(config).value();
       // ... use cipher ...
       // ~guard: Release(id) IPC → daemon decrements ref-count, frees ephemeral key.
@@ -127,7 +127,7 @@ The implicit conversion operator means a single
       ICipherContext::Uptr cipher;
       {
           auto guard = key_mgmt->GenerateKey("AES-256").value();
-          config.SetAlgorithm("AES-256-GCM").SetKey(guard).SetDirection(CipherDirection::kEncrypt);
+          config.SetAlgorithm("AES-256-CBC").SetKey(guard).SetDirection(CipherDirection::kEncrypt);
           cipher = ctx->CreateCipherContext(config).value();
           // Daemon ref-count = 2 (guard + context)
       }  // ~guard: Release(id) IPC → daemon ref-count = 1 (context holds ref)
@@ -222,7 +222,7 @@ queries, since their shape differs per operation:
    │   ├── ICipherContext (+ Update(in, out), Finalize, SingleShot, GetMaximumOutputSize; direction from config)
    │   ├── ISignContext (+ Update, SignFinalize, SingleShot, GetSignatureSize)
    │   ├── IVerifySignatureContext (+ Update, VerifyFinalize, SingleShot)
-   │   └── IAeadContext (+ UpdateAad, Update(in, out), Finalize, VerifyAndFinalize, GetTagSize)
+   │   └── IAeadContext (+ UpdateAad, Update(in, out), Finalize, VerifyAndFinalize, EncryptSingleShot, DecryptSingleShot, GetTagSize)
    ├── IRandomContext (Generate, Seed)
    ├── IKeyManagementContext (key lifecycle operations)
    ├── ICertificateManagementContext (certificate lifecycle operations)

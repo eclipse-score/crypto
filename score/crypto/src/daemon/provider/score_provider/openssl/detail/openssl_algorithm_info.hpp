@@ -146,6 +146,37 @@ namespace score::crypto::daemon::provider::openssl::detail
     return nullptr;
 }
 
+/// @brief The OpenSSL cipher name of an AEAD row, for EVP_CIPHER_fetch().
+/// @return e.g. "AES-256-GCM", or nullptr if this provider does not serve the row as an AEAD.
+[[nodiscard]] inline constexpr const char* ToEvpAeadName(const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
+{
+    if (algorithm.category != ::score::crypto::AlgorithmCategory::kAead)
+    {
+        return nullptr;
+    }
+    switch (algorithm.mode)
+    {
+        case ::score::crypto::CipherMode::kGcm:
+            if (algorithm.key_bits == 128U)
+            {
+                return "AES-128-GCM";
+            }
+            if (algorithm.key_bits == 192U)
+            {
+                return "AES-192-GCM";
+            }
+            if (algorithm.key_bits == 256U)
+            {
+                return "AES-256-GCM";
+            }
+            return nullptr;
+        case ::score::crypto::CipherMode::kNone:
+        case ::score::crypto::CipherMode::kCbc:
+            return nullptr;
+    }
+    return nullptr;
+}
+
 /// @brief Whether the OpenSSL provider serves @p algorithm as a hash.
 [[nodiscard]] inline bool IsHashSupported(const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
 {

@@ -46,6 +46,7 @@ constexpr std::string_view kAllContextTypes[] = {
     ctx::kHash,
     ctx::kMac,
     ctx::kCipher,
+    ctx::kAead,
     ctx::kSign,
     ctx::kVerify,
     ctx::kRandom,
@@ -125,6 +126,23 @@ TEST(ContextTypesTest, CipherWithSignatureModeFailsClosed)
     EXPECT_EQ(common::RequiredKeyPermission(ctx::kCipher, common::ContextMode::kVerify), both);
 }
 
+TEST(ContextTypesTest, AeadPermissionFollowsTheRequestedDirection)
+{
+    EXPECT_EQ(common::RequiredKeyPermission(ctx::kAead, common::ContextMode::kEncrypt),
+              KeyOperationPermission::kEncrypt);
+    EXPECT_EQ(common::RequiredKeyPermission(ctx::kAead, common::ContextMode::kDecrypt),
+              KeyOperationPermission::kDecrypt);
+}
+
+/// An AEAD request without a direction, or with a MAC/signature mode, fails closed to both bits as CIPHER does.
+TEST(ContextTypesTest, AeadWithoutACipherDirectionDemandsBothHalves)
+{
+    const auto both = KeyOperationPermission::kEncrypt | KeyOperationPermission::kDecrypt;
+    EXPECT_EQ(common::RequiredKeyPermission(ctx::kAead, std::nullopt), both);
+    EXPECT_EQ(common::RequiredKeyPermission(ctx::kAead, common::ContextMode::kGenerate), both);
+    EXPECT_EQ(common::RequiredKeyPermission(ctx::kAead, common::ContextMode::kVerify), both);
+}
+
 /// The wire vocabulary round-trips both API enums and rejects anything outside it.
 TEST(ContextModeTest, RoundTripsApiEnumsAndRejectsUnknownBytes)
 {
@@ -159,6 +177,11 @@ TEST(RequiredProviderCapabilityTest, UnscopedContextsRequireNoCapability)
     {
         EXPECT_EQ(common::RequiredProviderCapability(type), common::ProviderCapability::kNone) << type;
     }
+}
+
+TEST(RequiredProviderCapabilityTest, AeadRequiresNoCapability)
+{
+    EXPECT_EQ(common::RequiredProviderCapability(ctx::kAead), common::ProviderCapability::kNone);
 }
 
 TEST(RequiredProviderCapabilityTest, UnknownOrMalformedScopesRequireNoCapability)

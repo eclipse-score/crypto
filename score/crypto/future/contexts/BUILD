@@ -18,17 +18,6 @@
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
-# -- AEAD --
-# cc_library(
-#     name = "aead_context",
-#     hdrs = ["i_aead_context.hpp"],
-#     deps = [
-#         "//score/crypto/contexts:context_bases",
-#         "//score/crypto/common:crypto_common",
-#         "@score_baselibs//score/result",
-#     ],
-# )
-
 # -- CSR --
 # cc_library(
 #     name = "csr_generation_context",

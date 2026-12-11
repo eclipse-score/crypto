@@ -42,6 +42,10 @@ ScoreHandlerFactory::ScoreHandlerFactory(std::shared_ptr<key_management::IKeyFac
     {
         return CreateCipherHandler(algorithm);
     }
+    if (handlerId == common::context_types::kAead)
+    {
+        return CreateAeadHandler(algorithm);
+    }
     if (handlerId == common::context_types::kSign)
     {
         return CreateSignHandler(algorithm);
@@ -100,6 +104,15 @@ ScoreHandlerFactory::ScoreHandlerFactory(std::shared_ptr<key_management::IKeyFac
         static_cast<::score::result::ErrorCode>(::score::crypto::CryptoErrorCode::kUnsupportedOperation),
         ::score::crypto::kCryptoErrorDomain,
         "Cipher handler not supported by this score provider");
+    return ::score::Result<common::Handler::Sptr>(::score::unexpect, error);
+}
+
+::score::Result<common::Handler::Sptr> ScoreHandlerFactory::CreateAeadHandler(const AlgorithmDescriptor& /*algorithm*/)
+{
+    ::score::result::Error error(
+        static_cast<::score::result::ErrorCode>(::score::crypto::CryptoErrorCode::kUnsupportedOperation),
+        ::score::crypto::kCryptoErrorDomain,
+        "AEAD handler not supported by this score provider");
     return ::score::Result<common::Handler::Sptr>(::score::unexpect, error);
 }
 

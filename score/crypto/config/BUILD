@@ -16,6 +16,7 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 cc_library(
     name = "context_configs",
     hdrs = [
+        "aead_context_config.hpp",
         "base_context_config.hpp",
         "cipher_context_config.hpp",
         "hash_context_config.hpp",

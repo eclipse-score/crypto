@@ -181,6 +181,21 @@ TEST(AlgorithmCatalogTest, RsaPssAndEd25519Rows)
     EXPECT_FALSE(score::crypto::FromAlgorithmName("ED25519").has_value());
 }
 
+/// An AEAD row carries its tag length in output_size and its nonce length in iv_size.
+TEST(AlgorithmCatalogTest, AesGcmRowsCarrySixteenByteTagAndTwelveByteNonce)
+{
+    for (const auto name : {"AES-128-GCM", "AES-192-GCM", "AES-256-GCM"})
+    {
+        const auto gcm = score::crypto::GetAlgorithmDescriptor(name);
+        ASSERT_TRUE(gcm.has_value()) << name;
+        EXPECT_EQ(gcm->category, AlgorithmCategory::kAead) << name;
+        EXPECT_EQ(gcm->key_type, KeyType::kAes) << name;
+        EXPECT_EQ(gcm->mode, score::crypto::CipherMode::kGcm) << name;
+        EXPECT_EQ(gcm->output_size, 16U) << name;
+        EXPECT_EQ(gcm->iv_size, 12U) << name;
+    }
+}
+
 TEST(AlgorithmCatalogTest, KeySizes)
 {
     EXPECT_EQ(score::crypto::GetKeySizeBytes(Algorithm::kAes128Cbc), 16U);

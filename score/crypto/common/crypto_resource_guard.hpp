@@ -53,7 +53,7 @@ class CryptoResourceGuardFactory;
 /// @code
 ///   auto guard = key_mgmt->GenerateKey(GenerateKeyParams{}.SetAlgorithm("AES-256")).value();
 ///   CipherContextConfig config;
-///   config.SetAlgorithm("AES-256-GCM").SetKey(guard).SetDirection(CipherDirection::kEncrypt);
+///   config.SetAlgorithm("AES-256-CBC").SetKey(guard).SetDirection(CipherDirection::kEncrypt);
 ///   // guard must remain alive until CreateCipherContext() returns.
 ///   auto cipher = ctx->CreateCipherContext(config).value();
 ///   // Daemon has bound the key to the context — guard may now be destroyed.
