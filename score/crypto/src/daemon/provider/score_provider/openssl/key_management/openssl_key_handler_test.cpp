@@ -15,6 +15,8 @@
 #include "score/crypto/src/daemon/common/algorithm_catalog.hpp"
 #include "score/crypto/src/daemon/common/algorithm_info.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_factory.hpp"
+#include "score/crypto/src/daemon/key_management/interfaces/key_slot_config.hpp"
+#include "score/crypto/src/daemon/key_management/slot/file_backed_slot_handler.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/detail/openssl_asymmetric_key.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_ec_key_pair.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/key_management/openssl_ed25519_key_pair.hpp"
@@ -26,11 +28,18 @@
 #include "score/tests/utility/test_utility.hpp"
 
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace km = score::crypto::daemon::key_management;
@@ -398,6 +407,7 @@ TEST_F(OpenSslKeyHandlerTest, ImportKey_ValidKey_Succeeds)
     req.key_data = raw_key;
     req.key_data_size = sizeof(raw_key);
     req.algorithm = Row("HMAC-SHA256");
+    req.format = score::crypto::FormatType::kRaw;
     req.permissions = score::crypto::KeyOperationPermission::kMac;
 
     auto result = m_factory->ImportKey(req);
@@ -492,6 +502,105 @@ TEST_F(OpenSslKeyHandlerTest, ImportKey_SymmetricFamilyWithoutMode_Succeeds)
     EXPECT_EQ(std::memcmp(key_bytes, raw_key, sizeof(raw_key)), 0);
 
     EXPECT_TRUE(result.value()->Release().has_value());
+}
+
+// ============================================================================
+// Symmetric import validation tests
+// ============================================================================
+
+namespace
+{
+/// Builds a request importing @p key under the catalog row @p name.
+km::KeyImportRequest SymmetricImport(std::string_view name,
+                                     const std::vector<std::uint8_t>& key,
+                                     std::optional<score::crypto::FormatType> format = score::crypto::FormatType::kRaw)
+{
+    km::KeyImportRequest req{};
+    req.key_data = key.data();
+    req.key_data_size = key.size();
+    req.algorithm = Row(name);
+    req.format = format;
+    req.permissions = score::crypto::KeyOperationPermission::kAll;
+    return req;
+}
+}  // namespace
+
+TEST_F(OpenSslKeyHandlerTest, ImportKey_SymmetricNonRawFormat_IsRejected)
+{
+    // Symmetric keys have no ASN.1 or PEM encoding; a DER or PEM label on raw
+    // bytes is a caller error and must not be silently accepted.
+    const std::vector<std::uint8_t> key(32U, 0x5AU);
+    for (const auto format : {score::crypto::FormatType::kDer, score::crypto::FormatType::kPem})
+    {
+        for (const auto* name : {"AES-256", "HMAC-SHA256"})
+        {
+            auto result = m_factory->ImportKey(SymmetricImport(name, key, format));
+            ASSERT_FALSE(result.has_value()) << name << " with format " << static_cast<int>(format);
+            EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat) << name;
+        }
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportKey_AesWrongLength_IsRejected)
+{
+    struct Case
+    {
+        const char* name;
+        std::size_t size;
+    };
+    for (const auto& c : {Case{"AES-128", 16U},
+                          Case{"AES-192", 24U},
+                          Case{"AES-256", 32U},
+                          Case{"AES-128-CBC", 16U},
+                          Case{"AES-256-GCM", 32U},
+                          Case{"AES-256-CMAC", 32U}})
+    {
+        for (const std::size_t wrong : {c.size - 1U, c.size + 1U, std::size_t{1U}, std::size_t{64U}})
+        {
+            const std::vector<std::uint8_t> key(wrong, 0x11U);
+            auto result = m_factory->ImportKey(SymmetricImport(c.name, key));
+            ASSERT_FALSE(result.has_value()) << c.name << " accepted " << wrong << " bytes";
+            EXPECT_EQ(result.error(), common::DaemonErrorCode::kIncompatibleKeyType) << c.name << " " << wrong;
+        }
+
+        const std::vector<std::uint8_t> key(c.size, 0x11U);
+        auto result = m_factory->ImportKey(SymmetricImport(c.name, key));
+        ASSERT_TRUE(result.has_value()) << c.name << " rejected its own key length " << c.size;
+        EXPECT_EQ(result.value()->GetHandle().key_size, c.size);
+        EXPECT_TRUE(result.value()->Release().has_value());
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportKey_HmacOfAnyLength_IsAccepted)
+{
+    // RFC 2104 allows any HMAC key length; RFC 4231 test case 1 uses a 20-byte
+    // key for every SHA-2 HMAC, and a key longer than a block is hashed.
+    for (const char* name : {"HMAC-SHA256", "HMAC-SHA384", "HMAC-SHA512"})
+    {
+        for (const std::size_t size : {std::size_t{1U}, std::size_t{20U}, std::size_t{64U}, std::size_t{200U}})
+        {
+            const std::vector<std::uint8_t> key(size, 0x0BU);
+            auto accepted = m_factory->ImportKey(SymmetricImport(name, key));
+            ASSERT_TRUE(accepted.has_value()) << name << " rejected " << size << " bytes";
+            EXPECT_EQ(accepted.value()->GetHandle().key_size, size);
+            EXPECT_TRUE(accepted.value()->Release().has_value());
+        }
+
+        const std::vector<std::uint8_t> empty{};
+        EXPECT_FALSE(m_factory->ImportKey(SymmetricImport(name, empty)).has_value()) << name;
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportKey_RowWithoutKey_IsRejected)
+{
+    const std::vector<std::uint8_t> key(32U, 0x33U);
+    for (const auto* name : {"SHA256", "RSA-PSS-2048-SHA256"})
+    {
+        auto result = m_factory->ImportKey(SymmetricImport(name, key));
+        ASSERT_FALSE(result.has_value()) << name << " names no symmetric key";
+        // No key family claims the row, so the factory refuses it before ValidateSymmetricImport().
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kUnsupportedAlgorithm) << name;
+    }
 }
 
 // ============================================================================
@@ -950,11 +1059,11 @@ TEST_F(OpenSslKeyHandlerTest, ImportKey_PublicOnlyEcKey_DropsPrivateHalfPermissi
     EXPECT_TRUE(result.value()->Release().has_value());
 }
 
-TEST_F(OpenSslKeyHandlerTest, ImportKey_EcKeyNonDer_IsRejected)
+TEST_F(OpenSslKeyHandlerTest, ImportKey_EcKeyDerBytesLabelledPem_IsRejected)
 {
     // The control for the case above: the permission downgrade is reached only
-    // after the blob parses, so a rejected format must fail earlier and for a
-    // different reason.
+    // after the blob parses, so DER bytes declared as PEM must fail earlier and
+    // for a different reason.
     const auto spki = ReadP256SpkiDer();
     km::KeyImportRequest req{};
     req.key_data = spki.data();
@@ -965,7 +1074,7 @@ TEST_F(OpenSslKeyHandlerTest, ImportKey_EcKeyNonDer_IsRejected)
 
     auto result = m_factory->ImportKey(req);
 
-    ASSERT_FALSE(result.has_value()) << "Only DER-encoded EC keys are accepted";
+    ASSERT_FALSE(result.has_value()) << "Binary DER is not PEM armour";
     EXPECT_EQ(result.error(), score::crypto::daemon::common::DaemonErrorCode::kInvalidFormat);
 }
 
@@ -987,6 +1096,569 @@ TEST_F(OpenSslKeyHandlerTest, ImportKey_EcKeyCurveMismatch_IsRejected)
 
     ASSERT_FALSE(result.has_value()) << "A P-384 key must not import under a P-256 algorithm";
     EXPECT_EQ(result.error(), score::crypto::daemon::common::DaemonErrorCode::kIncompatibleKeyType);
+}
+
+// ============================================================================
+// PEM import tests
+//
+// The PEM vectors are the packaged NIST DER vectors re-encoded with the openssl
+// CLI (see score/tests/test_vectors/ecdsa/P256-SHA256/reference.md).
+// ============================================================================
+
+namespace
+{
+km::KeyImportRequest PemImport(std::string_view algorithm, const std::vector<std::uint8_t>& pem)
+{
+    km::KeyImportRequest req{};
+    req.key_data = pem.data();
+    req.key_data_size = pem.size();
+    req.algorithm = Row(algorithm);
+    req.format = score::crypto::FormatType::kPem;
+    req.permissions = score::crypto::KeyOperationPermission::kSign | score::crypto::KeyOperationPermission::kVerify |
+                      score::crypto::KeyOperationPermission::kExport;
+    return req;
+}
+
+std::vector<std::uint8_t> Bytes(std::string_view text)
+{
+    return std::vector<std::uint8_t>{text.begin(), text.end()};
+}
+
+/// Armours DER bytes as one PEM block with the given label.
+std::vector<std::uint8_t> ToPem(const std::vector<std::uint8_t>& der, const std::string& label)
+{
+    constexpr std::string_view kAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string base64;
+    for (std::size_t i = 0U; i < der.size(); i += 3U)
+    {
+        const std::size_t n = std::min<std::size_t>(3U, der.size() - i);
+        std::uint32_t chunk = static_cast<std::uint32_t>(der[i]) << 16U;
+        chunk |= (n > 1U) ? (static_cast<std::uint32_t>(der[i + 1U]) << 8U) : 0U;
+        chunk |= (n > 2U) ? static_cast<std::uint32_t>(der[i + 2U]) : 0U;
+        for (std::size_t k = 0U; k < 4U; ++k)
+        {
+            base64 += (k <= n) ? kAlphabet[(chunk >> (18U - (6U * k))) & 0x3FU] : '=';
+        }
+    }
+    std::string pem = "-----BEGIN " + label + "-----\n";
+    for (std::size_t i = 0U; i < base64.size(); i += 64U)
+    {
+        pem += base64.substr(i, 64U) + "\n";
+    }
+    return Bytes(pem + "-----END " + label + "-----\n");
+}
+
+/// Decodes base64 text, skipping line breaks.
+std::vector<std::uint8_t> FromBase64(std::string_view text)
+{
+    constexpr std::string_view kAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<std::uint8_t> out;
+    std::uint32_t acc = 0U;
+    std::size_t bits = 0U;
+    for (const char c : text)
+    {
+        const auto pos = kAlphabet.find(c);
+        if (pos == std::string_view::npos)
+        {
+            continue;
+        }
+        acc = (acc << 6U) | static_cast<std::uint32_t>(pos);
+        bits += 6U;
+        if (bits >= 8U)
+        {
+            bits -= 8U;
+            out.push_back(static_cast<std::uint8_t>((acc >> bits) & 0xFFU));
+        }
+    }
+    return out;
+}
+
+/// The DER body of a single-block PEM vector.
+std::vector<std::uint8_t> PemBody(const std::vector<std::uint8_t>& pem)
+{
+    const std::string text{pem.begin(), pem.end()};
+    const std::size_t begin = text.find('\n') + 1U;
+    return FromBase64(std::string_view{text}.substr(begin, text.find("-----END") - begin));
+}
+}  // namespace
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_PrivateKeys_KeepPrivateHalf)
+{
+    struct Case
+    {
+        const char* algorithm;
+        const char* path;
+    };
+    for (const auto& c : {Case{"ECDSA-P256", "/P256-SHA256/siggen_private_key.pem"},
+                          Case{"ECDSA-P256", "/P256-SHA256/siggen_private_key_sec1.pem"},
+                          Case{"ECDSA-P384", "/P384-SHA384/siggen_private_key.pem"}})
+    {
+        const auto pem = ReadVector(c.path);
+        ASSERT_FALSE(pem.empty()) << c.path;
+
+        auto result = m_factory->ImportKey(PemImport(c.algorithm, pem));
+
+        ASSERT_TRUE(result.has_value()) << c.path << " failed with error "
+                                        << (result.has_value() ? 0 : static_cast<int>(result.error()));
+        const auto& handle = result.value()->GetHandle();
+        EXPECT_TRUE(handle.is_asymmetric);
+        EXPECT_TRUE(score::crypto::HasPermission(handle.permissions, score::crypto::KeyOperationPermission::kSign))
+            << c.path << " carries a private scalar, so the private half keeps its grant";
+        EXPECT_TRUE(result.value()->Release().has_value());
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_PublicKey_MatchesDerImport)
+{
+    const auto pem = ReadVector("/P256-SHA256/siggen_public_key.pem");
+    const auto der = ReadP256SpkiDer();
+
+    auto from_pem = m_factory->ImportKey(PemImport("ECDSA-P256", pem));
+    ASSERT_TRUE(from_pem.has_value());
+    EXPECT_FALSE(score::crypto::HasPermission(from_pem.value()->GetHandle().permissions,
+                                              score::crypto::KeyOperationPermission::kSign))
+        << "A PUBLIC KEY block carries no private half";
+
+    km::KeyImportRequest der_req = PemImport("ECDSA-P256", der);
+    der_req.format = score::crypto::FormatType::kDer;
+    auto from_der = m_factory->ImportKey(der_req);
+    ASSERT_TRUE(from_der.has_value());
+
+    auto pem_point = m_factory->ExportKey(from_pem.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    auto der_point = m_factory->ExportKey(from_der.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    ASSERT_TRUE(pem_point.has_value());
+    ASSERT_TRUE(der_point.has_value());
+    EXPECT_EQ(pem_point.value().bytes.size(), 65U);
+    EXPECT_EQ(pem_point.value().bytes, der_point.value().bytes);
+
+    EXPECT_TRUE(from_pem.value()->Release().has_value());
+    EXPECT_TRUE(from_der.value()->Release().has_value());
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_WrongCurve_IsRejected)
+{
+    const auto pem = ReadVector("/P384-SHA384/siggen_private_key.pem");
+
+    auto result = m_factory->ImportKey(PemImport("ECDSA-P256", pem));
+
+    ASSERT_FALSE(result.has_value()) << "A P-384 key must not import under a P-256 algorithm";
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kIncompatibleKeyType);
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_EncryptedKey_IsRejected)
+{
+    // No passphrase can be supplied through ImportKey, so encrypted PEM is
+    // refused instead of prompting on the daemon's terminal.
+    for (const auto* path :
+         {"/P256-SHA256/siggen_private_key_encrypted.pem", "/P256-SHA256/siggen_private_key_sec1_encrypted.pem"})
+    {
+        const auto pem = ReadVector(path);
+        ASSERT_FALSE(pem.empty()) << path;
+
+        auto result = m_factory->ImportKey(PemImport("ECDSA-P256", pem));
+
+        ASSERT_FALSE(result.has_value()) << path;
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat) << path;
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_MalformedInput_IsRejected)
+{
+    const auto pem = ReadVector("/P256-SHA256/siggen_public_key.pem");
+    const std::string text{pem.begin(), pem.end()};
+    const std::string body_only = text.substr(text.find('\n') + 1U);
+
+    const std::vector<std::pair<const char*, std::vector<std::uint8_t>>> cases = {
+        {"not PEM at all", Bytes("garbage")},
+        {"leading garbage", Bytes("junk\n" + text)},
+        {"malformed BEGIN line before the block", Bytes("-----BEGIN invalid junk\n" + text)},
+        {"BEGIN line without a line end", Bytes("-----BEGIN PUBLIC KEY-----")},
+        {"empty label", Bytes("-----BEGIN -----\n" + text)},
+        {"trailing garbage", Bytes(text + "junk\n")},
+        {"second PEM block", Bytes(text + text)},
+        {"missing END line", Bytes(text.substr(0U, text.find("-----END")))},
+        {"missing BEGIN line", Bytes(body_only)},
+        {"unsupported label",
+         Bytes("-----BEGIN CERTIFICATE-----\n" + body_only.substr(0U, body_only.find("-----END")) +
+               "-----END CERTIFICATE-----\n")},
+        {"corrupt base64", Bytes("-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYI!!!!\n-----END PUBLIC KEY-----\n")},
+    };
+
+    for (const auto& [what, data] : cases)
+    {
+        auto result = m_factory->ImportKey(PemImport("ECDSA-P256", data));
+        ASSERT_FALSE(result.has_value()) << what;
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat) << what;
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_LabelDisagreesWithContent_IsRejected)
+{
+    // A PRIVATE KEY label around a SubjectPublicKeyInfo body (and the reverse)
+    // is not a key this factory can classify reliably, so it is refused.
+    const auto pub = ReadVector("/P256-SHA256/siggen_public_key.pem");
+    const auto priv = ReadVector("/P256-SHA256/siggen_private_key.pem");
+    auto relabel = [](const std::vector<std::uint8_t>& pem, const std::string& from, const std::string& to) {
+        std::string text{pem.begin(), pem.end()};
+        for (std::size_t pos = text.find(from); pos != std::string::npos; pos = text.find(from, pos + to.size()))
+        {
+            text.replace(pos, from.size(), to);
+        }
+        return Bytes(text);
+    };
+
+    for (const auto& data : {relabel(pub, "PUBLIC KEY", "PRIVATE KEY"), relabel(priv, "PRIVATE KEY", "PUBLIC KEY")})
+    {
+        auto result = m_factory->ImportKey(PemImport("ECDSA-P256", data));
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat);
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_PrivateLabelMustNameTheBodyStructure)
+{
+    // Each private label fixes the DER structure: PKCS#8 for PRIVATE KEY, SEC1
+    // for EC PRIVATE KEY, PKCS#1 for RSA PRIVATE KEY. An EC key under another
+    // label is refused even though a generic parser would accept it.
+    const auto pkcs8 = ReadVector("/P256-SHA256/siggen_private_key.der");
+    const auto sec1 = PemBody(ReadVector("/P256-SHA256/siggen_private_key_sec1.pem"));
+    ASSERT_FALSE(pkcs8.empty());
+    ASSERT_FALSE(sec1.empty());
+
+    for (const auto& [what, data] : std::vector<std::pair<const char*, std::vector<std::uint8_t>>>{
+             {"PKCS#8 as EC PRIVATE KEY", ToPem(pkcs8, "EC PRIVATE KEY")},
+             {"PKCS#8 as RSA PRIVATE KEY", ToPem(pkcs8, "RSA PRIVATE KEY")},
+             {"SEC1 as PRIVATE KEY", ToPem(sec1, "PRIVATE KEY")},
+             {"SEC1 as RSA PRIVATE KEY", ToPem(sec1, "RSA PRIVATE KEY")},
+         })
+    {
+        auto result = m_factory->ImportKey(PemImport("ECDSA-P256", data));
+        ASSERT_FALSE(result.has_value()) << what;
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat) << what;
+    }
+
+    for (const auto& [what, data] : std::vector<std::pair<const char*, std::vector<std::uint8_t>>>{
+             {"PKCS#8 as PRIVATE KEY", ToPem(pkcs8, "PRIVATE KEY")},
+             {"SEC1 as EC PRIVATE KEY", ToPem(sec1, "EC PRIVATE KEY")},
+         })
+    {
+        auto result = m_factory->ImportKey(PemImport("ECDSA-P256", data));
+        ASSERT_TRUE(result.has_value()) << what << " error " << static_cast<int>(result.error());
+        EXPECT_TRUE(result.value()->Release().has_value());
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_RsaPkcs1PrivateKey_IsAccepted)
+{
+    const auto pkcs1 = tests::utility::read_bin("score/tests/test_vectors/rsa/RSA4096-PSS-NIST/private_key.der");
+    ASSERT_FALSE(pkcs1.empty());
+
+    auto result = m_factory->ImportKey(PemImport("RSA-4096", ToPem(pkcs1, "RSA PRIVATE KEY")));
+    ASSERT_TRUE(result.has_value()) << "error " << static_cast<int>(result.error());
+    EXPECT_TRUE(score::crypto::HasPermission(result.value()->GetHandle().permissions,
+                                             score::crypto::KeyOperationPermission::kSign));
+    EXPECT_TRUE(result.value()->Release().has_value());
+
+    auto relabelled = m_factory->ImportKey(PemImport("RSA-4096", ToPem(pkcs1, "PRIVATE KEY")));
+    ASSERT_FALSE(relabelled.has_value()) << "A PKCS#1 body is not a PKCS#8 PRIVATE KEY";
+    EXPECT_EQ(relabelled.error(), common::DaemonErrorCode::kInvalidFormat);
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_EncryptedBodyUnderPlainLabel_IsRejected)
+{
+    // An EncryptedPrivateKeyInfo relabelled PRIVATE KEY must not be decrypted.
+    const auto encrypted = PemBody(ReadVector("/P256-SHA256/siggen_private_key_encrypted.pem"));
+    ASSERT_FALSE(encrypted.empty());
+
+    auto result = m_factory->ImportKey(PemImport("ECDSA-P256", ToPem(encrypted, "PRIVATE KEY")));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat);
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_TrailingBytesInBody_AreRejected)
+{
+    auto der = ReadVector("/P256-SHA256/siggen_private_key.der");
+    ASSERT_FALSE(der.empty());
+    der.push_back(0x00U);
+
+    auto result = m_factory->ImportKey(PemImport("ECDSA-P256", ToPem(der, "PRIVATE KEY")));
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat);
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportPem_SurroundingWhitespace_IsAccepted)
+{
+    const auto pem = ReadVector("/P256-SHA256/siggen_public_key.pem");
+    const std::string text{pem.begin(), pem.end()};
+
+    auto result = m_factory->ImportKey(PemImport("ECDSA-P256", Bytes("\n  " + text + "\r\n\n")));
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_TRUE(result.value()->Release().has_value());
+}
+
+// ============================================================================
+// Native format (no format given) import tests
+//
+// Without a format, symmetric keys are raw bytes and asymmetric key material is
+// detected from the data (PEM, DER, or an EC raw point). Detection only picks
+// the parser: the curve, length and encryption checks still apply.
+// ============================================================================
+
+namespace
+{
+km::KeyImportRequest NativeImport(std::string_view algorithm, const std::vector<std::uint8_t>& data)
+{
+    km::KeyImportRequest req = PemImport(algorithm, data);
+    req.format = std::nullopt;
+    return req;
+}
+
+int ErrorOf(const score::crypto::Expected<km::IKeyHandler::Sptr, common::DaemonErrorCode>& result)
+{
+    return result.has_value() ? 0 : static_cast<int>(result.error());
+}
+}  // namespace
+
+TEST_F(OpenSslKeyHandlerTest, ImportNative_Symmetric_IsRawWithLengthChecks)
+{
+    for (const auto& [name, good_size, bad_size] :
+         {std::tuple<const char*, std::size_t, std::size_t>{"AES-128", 16U, 15U},
+          std::tuple<const char*, std::size_t, std::size_t>{"AES-256", 32U, 31U},
+          std::tuple<const char*, std::size_t, std::size_t>{"AES-192", 24U, 32U}})
+    {
+        const std::vector<std::uint8_t> good(good_size, 0x5AU);
+        auto ok = m_factory->ImportKey(SymmetricImport(name, good, std::nullopt));
+        ASSERT_TRUE(ok.has_value()) << name << " error " << ErrorOf(ok);
+        EXPECT_EQ(ok.value()->GetHandle().key_size, good_size);
+        EXPECT_TRUE(ok.value()->Release().has_value());
+
+        const std::vector<std::uint8_t> bad(bad_size, 0x5AU);
+        auto rejected = m_factory->ImportKey(SymmetricImport(name, bad, std::nullopt));
+        ASSERT_FALSE(rejected.has_value()) << name << " accepted " << bad_size << " bytes";
+        EXPECT_EQ(rejected.error(), common::DaemonErrorCode::kIncompatibleKeyType) << name;
+    }
+
+    // HMAC has no fixed key length: a key shorter than the digest is raw material too.
+    const std::vector<std::uint8_t> hmac_key(20U, 0x0BU);
+    auto hmac = m_factory->ImportKey(SymmetricImport("HMAC-SHA256", hmac_key, std::nullopt));
+    ASSERT_TRUE(hmac.has_value()) << "HMAC-SHA256 error " << ErrorOf(hmac);
+    EXPECT_EQ(hmac.value()->GetHandle().key_size, hmac_key.size());
+    EXPECT_TRUE(hmac.value()->Release().has_value());
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportNative_PrivateDerAndPem_KeepPrivateHalf)
+{
+    struct Case
+    {
+        const char* algorithm;
+        const char* path;
+    };
+    for (const auto& c : {Case{"ECDSA-P256", "/P256-SHA256/siggen_private_key.der"},
+                          Case{"ECDSA-P256", "/P256-SHA256/siggen_private_key.pem"},
+                          Case{"ECDSA-P256", "/P256-SHA256/siggen_private_key_sec1.pem"},
+                          Case{"ECDSA-P384", "/P384-SHA384/siggen_private_key.der"},
+                          Case{"ECDSA-P384", "/P384-SHA384/siggen_private_key.pem"}})
+    {
+        const auto data = ReadVector(c.path);
+        ASSERT_FALSE(data.empty()) << c.path;
+
+        auto result = m_factory->ImportKey(NativeImport(c.algorithm, data));
+
+        ASSERT_TRUE(result.has_value()) << c.path << " failed with error " << ErrorOf(result);
+        EXPECT_TRUE(score::crypto::HasPermission(result.value()->GetHandle().permissions,
+                                                 score::crypto::KeyOperationPermission::kSign))
+            << c.path;
+        EXPECT_TRUE(result.value()->Release().has_value());
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportNative_PublicDerPemAndRawPoint_GiveTheSameKey)
+{
+    const auto der = ReadP256SpkiDer();
+    const auto pem = ReadVector("/P256-SHA256/siggen_public_key.pem");
+
+    auto reference = m_factory->ImportKey(NativeImport("ECDSA-P256", der));
+    ASSERT_TRUE(reference.has_value()) << "SPKI DER: error " << ErrorOf(reference);
+    auto point = m_factory->ExportKey(reference.value()->GetHandle(), score::crypto::FormatType::kRaw);
+    ASSERT_TRUE(point.has_value());
+    ASSERT_EQ(point.value().bytes.size(), 65U);
+    const std::vector<std::uint8_t> raw_point{point.value().bytes.begin(), point.value().bytes.end()};
+
+    for (const auto* data : {&pem, &raw_point})
+    {
+        auto result = m_factory->ImportKey(NativeImport("ECDSA-P256", *data));
+        ASSERT_TRUE(result.has_value()) << "error " << ErrorOf(result);
+        EXPECT_FALSE(score::crypto::HasPermission(result.value()->GetHandle().permissions,
+                                                  score::crypto::KeyOperationPermission::kSign))
+            << "A public key carries no private half";
+        auto exported = m_factory->ExportKey(result.value()->GetHandle(), score::crypto::FormatType::kRaw);
+        ASSERT_TRUE(exported.has_value());
+        EXPECT_EQ(exported.value().bytes, point.value().bytes);
+        EXPECT_TRUE(result.value()->Release().has_value());
+    }
+    EXPECT_TRUE(reference.value()->Release().has_value());
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportNative_StillChecksTheCurve)
+{
+    for (const auto& data : {ReadVector("/P384/p384_public_key.pem"),
+                             ReadVector("/P384/p384_public_key.der"),
+                             ReadVector("/P384-SHA384/siggen_private_key.pem")})
+    {
+        auto result = m_factory->ImportKey(NativeImport("ECDSA-P256", data));
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kIncompatibleKeyType);
+    }
+    auto raw = m_factory->ImportKey(NativeImport("ECDSA-P256", ReadP384RawPoint()));
+    EXPECT_FALSE(raw.has_value()) << "A 97-byte P-384 point is not a P-256 key";
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportNative_GarbageAndEncryptedPem_AreRejected)
+{
+    const auto pem = ReadVector("/P256-SHA256/siggen_public_key.pem");
+    const std::string pem_text{pem.begin(), pem.end()};
+    struct Case
+    {
+        const char* algorithm;
+        std::vector<std::uint8_t> data;
+    };
+    const std::vector<Case> cases{
+        {"ECDSA-P256", Bytes("not a key at all")},
+        {"ECDSA-P256", {0x30U, 0x03U, 0x02U, 0x01U, 0x01U}},
+        {"ECDSA-P256", Bytes("junk\n" + pem_text)},
+        {"ECDSA-P256", Bytes("-----BEGIN PUBLIC KEY-----\n!!!!\n-----END PUBLIC KEY-----\n")},
+        {"ECDSA-P256", ReadVector("/P256-SHA256/siggen_private_key_encrypted.pem")},
+        {"ECDSA-P256", ReadVector("/P256-SHA256/siggen_private_key_sec1_encrypted.pem")},
+        // A leading 0x04 means a raw point only for EC algorithms.
+        {"Ed25519", std::vector<std::uint8_t>(33U, 0x04U)},
+        {"RSA-2048", std::vector<std::uint8_t>(65U, 0x04U)},
+    };
+    for (const auto& c : cases)
+    {
+        auto result = m_factory->ImportKey(NativeImport(c.algorithm, c.data));
+        ASSERT_FALSE(result.has_value()) << c.algorithm << " accepted " << c.data.size() << " bytes";
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat) << c.algorithm;
+    }
+
+    auto off_curve = m_factory->ImportKey(NativeImport("ECDSA-P256", std::vector<std::uint8_t>(65U, 0x04U)));
+    EXPECT_FALSE(off_curve.has_value()) << "A 0x04-led blob that is not on the curve is no key";
+}
+
+TEST_F(OpenSslKeyHandlerTest, ImportExplicitRaw_OnNonEcAsymmetric_IsRejected)
+{
+    const auto private_der = ReadVector("/P256-SHA256/siggen_private_key.der");
+    for (const auto* algorithm : {"Ed25519", "RSA-2048"})
+    {
+        km::KeyImportRequest req = NativeImport(algorithm, private_der);
+        req.format = score::crypto::FormatType::kRaw;
+        auto result = m_factory->ImportKey(req);
+        ASSERT_FALSE(result.has_value()) << algorithm;
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat) << algorithm;
+    }
+    km::KeyImportRequest ec_req = NativeImport("ECDSA-P256", private_der);
+    ec_req.format = score::crypto::FormatType::kRaw;
+    EXPECT_FALSE(m_factory->ImportKey(ec_req).has_value()) << "kRaw on EC means a public point, not a private key";
+}
+
+// ============================================================================
+// File-backed slot loading: the deployment "key_format" property
+//
+// "raw" / "der" / "pem" force that format; an absent property means the native
+// format; any other value fails the load before the key reaches the factory.
+// ============================================================================
+
+namespace
+{
+/// Writes @p bytes to a file under TEST_TMPDIR and returns its absolute path.
+std::string WriteTestFile(const std::string& name, const std::vector<std::uint8_t>& bytes)
+{
+    const char* dir = std::getenv("TEST_TMPDIR");
+    const std::string path = std::string{(dir != nullptr) ? dir : "."} + "/" + name;
+    std::ofstream out{path, std::ios::binary | std::ios::trunc};
+    out.write(reinterpret_cast<const char*>(bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+              static_cast<std::streamsize>(bytes.size()));
+    return path;
+}
+
+/// Deploys @p key under a slot for @p algorithm, with the given key_format line
+/// (none when @p key_format is std::nullopt).
+km::KeySlotConfig DeploySlot(const std::string& name,
+                             const std::string& algorithm,
+                             const std::vector<std::uint8_t>& key,
+                             const std::optional<std::string>& key_format)
+{
+    const std::string key_path = WriteTestFile(name + ".key", key);
+    std::string kv = "[metadata]\navailability=active\n[key]\nkey_path=" + key_path + "\n";
+    if (key_format.has_value())
+    {
+        kv += "key_format=" + key_format.value() + "\n";
+    }
+    km::KeySlotConfig slot{};
+    slot.slot_name = name;
+    slot.algorithm = algorithm;
+    slot.allowed_operations = score::crypto::KeyOperationPermission::kAll;
+    slot.deployment_path = WriteTestFile(name + ".kv", Bytes(kv));
+    return slot;
+}
+}  // namespace
+
+TEST_F(OpenSslKeyHandlerTest, SlotLoad_KeyFormatAbsentOrMatching_Loads)
+{
+    const std::vector<std::uint8_t> aes(32U, 0x5AU);
+    const std::vector<std::uint8_t> hmac(32U, 0xA5U);
+    const auto ec_der = ReadVector("/P256-SHA256/siggen_private_key.der");
+    const auto ec_pem = ReadVector("/P256-SHA256/siggen_private_key.pem");
+    const auto ec_pub_der = ReadP256SpkiDer();
+    struct Case
+    {
+        const char* name;
+        const char* algorithm;
+        const std::vector<std::uint8_t>* key;
+        std::optional<std::string> key_format;
+    };
+    const std::vector<Case> cases{
+        {"aes_native", "AES-256-CBC", &aes, std::nullopt},
+        {"aes_raw", "AES-256-CBC", &aes, "raw"},
+        {"hmac_native", "HMAC-SHA256", &hmac, std::nullopt},
+        {"ec_der_native", "ECDSA-P256-SHA256", &ec_der, std::nullopt},
+        {"ec_der", "ECDSA-P256-SHA256", &ec_der, "der"},
+        {"ec_pem_native", "ECDSA-P256-SHA256", &ec_pem, std::nullopt},
+        {"ec_pem", "ECDSA-P256-SHA256", &ec_pem, "pem"},
+        {"ec_pub_der_native", "ECDSA-P256-SHA256", &ec_pub_der, std::nullopt},
+    };
+    km::FileBackedSlotHandler handler{m_factory};
+    for (const auto& c : cases)
+    {
+        auto result = handler.LoadKey(DeploySlot(c.name, c.algorithm, *c.key, c.key_format));
+        ASSERT_TRUE(result.has_value()) << c.name << " failed with error " << ErrorOf(result);
+        EXPECT_TRUE(result.value()->Release().has_value());
+    }
+}
+
+TEST_F(OpenSslKeyHandlerTest, SlotLoad_KeyFormatMismatchOrUnknown_IsRejected)
+{
+    const std::vector<std::uint8_t> aes(32U, 0x5AU);
+    const auto ec_der = ReadVector("/P256-SHA256/siggen_private_key.der");
+    struct Case
+    {
+        const char* name;
+        const char* algorithm;
+        const std::vector<std::uint8_t>* key;
+        const char* key_format;
+    };
+    for (const auto& c : {Case{"aes_der", "AES-256-CBC", &aes, "der"},
+                          Case{"aes_pem", "AES-256-CBC", &aes, "pem"},
+                          Case{"aes_bogus", "AES-256-CBC", &aes, "base64"},
+                          Case{"aes_upper", "AES-256-CBC", &aes, "RAW"},
+                          Case{"ec_pem", "ECDSA-P256-SHA256", &ec_der, "pem"},
+                          Case{"ec_bogus", "ECDSA-P256-SHA256", &ec_der, "pkcs8"}})
+    {
+        km::FileBackedSlotHandler handler{m_factory};
+        auto result = handler.LoadKey(DeploySlot(c.name, c.algorithm, *c.key, std::string{c.key_format}));
+        ASSERT_FALSE(result.has_value()) << c.name;
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidFormat) << c.name;
+    }
 }
 
 // ============================================================================
