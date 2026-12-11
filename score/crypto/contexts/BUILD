@@ -96,6 +96,7 @@ cc_library(
         "src/sign_context_impl.hpp",
         "src/trust_store_management_context_impl.hpp",
         "src/verify_signature_context_impl.hpp",
+        "src/size_conversion.hpp",
     ],
     visibility = ["//:__subpackages__"],
     deps = [
@@ -147,6 +148,15 @@ cc_test(
         "//score/crypto/src/api/control_plane",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/key_management:key_management_operations",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "size_conversion_test",
+    srcs = ["src/size_conversion_test.cpp"],
+    deps = [
+        ":crypto_contexts_impl",
         "@googletest//:gtest_main",
     ],
 )
