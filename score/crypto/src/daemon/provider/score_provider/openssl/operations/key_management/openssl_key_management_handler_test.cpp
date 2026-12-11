@@ -112,7 +112,7 @@ class KeyManagementHandlerTest : public ::testing::Test
 
         // Only OPENSSL is registered: "test/pkcs11-hmac-sha256" names SOFTHSM and
         // stays without a provider, like a slot whose backend is not available.
-        provider::ProviderManager provider_manager{config::ProviderInitConfig{}};
+        provider::ProviderManager provider_manager{config::ProviderRoutingPolicy{}};
         ASSERT_TRUE(provider_manager.RegisterProvider(
             "OPENSSL", std::make_shared<OpenSslSlotOwner>(), common::CryptoProviderType::SOFTWARE));
         ASSERT_TRUE(provider_manager.Initialize());
