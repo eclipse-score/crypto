@@ -18,7 +18,10 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 # consumers of the codes do not inherit certificate-management headers.
 cc_library(
     name = "cert_management_operations",
-    hdrs = ["interfaces/cert_management_operations.hpp"],
+    hdrs = [
+        "interfaces/cert_management_operations.hpp",
+        "interfaces/cert_verification_operations.hpp",
+    ],
     linkstatic = True,
     visibility = ["//:__subpackages__"],
     deps = [
@@ -275,8 +278,11 @@ cc_library(
     ],
 )
 
+# The interfaces, with the out-of-line definitions of ICertSlotHandler so that a slot handler
+# outside this package links without the cert management module.
 cc_library(
     name = "cert_management_headers",
+    srcs = ["interfaces/i_cert_slot_handler.cpp"],
     hdrs = [
         "interfaces/access_policy.hpp",
         "interfaces/cert_object.hpp",
@@ -329,12 +335,19 @@ cc_library(
     ],
 )
 
+# File-backed CRL storage and descriptor access shared by the slot handlers. Provider slot
+# handlers depend on this target, not on the cert management module.
 cc_library(
-    name = "cert_management_slot_backend_headers",
+    name = "cert_management_slot_backend",
+    srcs = [
+        "slot/deployment_loader.cpp",
+        "slot/deployment_writer.cpp",
+        "slot/file_backed_crl_storage.cpp",
+    ],
     hdrs = [
-        "slot/file_backed_crl_storage.hpp",
         "slot/deployment_loader.hpp",
         "slot/deployment_writer.hpp",
+        "slot/file_backed_crl_storage.hpp",
     ],
     visibility = [
         "//score/crypto/src/daemon/cert_management:__pkg__",
@@ -350,6 +363,9 @@ cc_library(
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common/storage:deployment_iface",
         "//score/crypto/src/daemon/common/storage:file_io",
+        "//score/crypto/src/daemon/common/storage:kv_deployment",
+        "@score_baselibs//score/filesystem",
+        "@score_baselibs//score/mw/log",
     ],
 )
 
@@ -371,7 +387,7 @@ cc_library(
     deps = [
         ":cert_management_headers",
         ":cert_management_runtime_headers",
-        ":cert_management_slot_backend_headers",
+        ":cert_management_slot_backend",
         "//score/crypto/src/common:common_types",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common/storage:file_io",
@@ -417,6 +433,17 @@ cc_library(
 )
 
 cc_library(
+    name = "crl_metadata_wire_layout",
+    hdrs = ["interfaces/crl_metadata_wire_layout.hpp"],
+    linkstatic = True,
+    visibility = ["//:__subpackages__"],
+    deps = [
+        "//score/crypto/types:certificate_types",
+        "@score_baselibs//score/language/futurecpp",
+    ],
+)
+
+cc_library(
     name = "cert_management_context",
     srcs = [
         "context/crl_validation.cpp",
@@ -426,6 +453,13 @@ cc_library(
         "context/trust_store/context_factory.cpp",
         "context/trust_store/context_handler.cpp",
         "context/trust_store/executor.cpp",
+        "context/verification/context_factory.cpp",
+        "context/verification/context_handler.cpp",
+        "context/verification/executor.cpp",
+        "context/verification/request_builder.cpp",
+        "context/verification/result_encoder.cpp",
+        "context/verification/session.cpp",
+        "context/verification/trust_store_binding.cpp",
     ],
     hdrs = [
         "context/cert_execution_context.hpp",
@@ -436,6 +470,13 @@ cc_library(
         "context/trust_store/context_factory.hpp",
         "context/trust_store/context_handler.hpp",
         "context/trust_store/executor.hpp",
+        "context/verification/context_factory.hpp",
+        "context/verification/context_handler.hpp",
+        "context/verification/executor.hpp",
+        "context/verification/request_builder.hpp",
+        "context/verification/result_encoder.hpp",
+        "context/verification/session.hpp",
+        "context/verification/trust_store_binding.hpp",
     ],
     linkstatic = True,
     visibility = [
@@ -449,6 +490,8 @@ cc_library(
         ":cert_management_headers",
         ":cert_management_internal_headers",
         ":cert_management_runtime_headers",
+        "//score/crypto/types:certificate_types",
+        "//score/crypto/types:common_types",
         "//score/crypto/src/common:common_types",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common/context:context_registration",
@@ -456,6 +499,7 @@ cc_library(
         "//score/crypto/src/daemon/data_manager",
         "//score/crypto/src/daemon/provider:provider_headers",
         "//score/crypto/src/daemon/cert_management:cert_management_operations",
+        ":crl_metadata_wire_layout",
         "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
         "@score_baselibs//score/mw/log",
     ],
@@ -474,13 +518,9 @@ cc_library(
         "query/get_trust_store_member_object_query.cpp",
         "core/cert_management_service.cpp",
         "core/cert_registry.cpp",
-        "interfaces/i_cert_slot_handler.cpp",
         "policy/access_policy_enforcer.cpp",
         "slot/config_driven_slot_catalog.cpp",
         "truststore/config_driven_trust_store_catalog.cpp",
-        "slot/file_backed_crl_storage.cpp",
-        "slot/deployment_loader.cpp",
-        "slot/deployment_writer.cpp",
         "slot/file_backed_slot_handler.cpp",
         "slot/cert_slot_manager.cpp",
         "slot/slot_handler_factory.cpp",
@@ -492,7 +532,7 @@ cc_library(
     deps = [
         ":cert_management_headers",
         ":cert_management_runtime_headers",
-        ":cert_management_slot_backend_headers",
+        ":cert_management_slot_backend",
         ":cert_management_internal_headers",
         ":cert_management_daemon_headers",
         ":cert_object_response_builder",
