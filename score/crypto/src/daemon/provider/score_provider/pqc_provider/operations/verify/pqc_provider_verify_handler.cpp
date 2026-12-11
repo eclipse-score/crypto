@@ -100,11 +100,6 @@ Expected<bool, common::DaemonErrorCode> PqcProviderVerifyHandler::SingleShotVeri
     score::cpp::span<const std::uint8_t> signature)
 {
     // Verify a complete message and signature in a single operation.
-    auto algorithm = ValidateAlgorithm();
-    if (!algorithm.has_value())
-    {
-        return make_unexpected(algorithm.error());
-    }
     if (m_key == nullptr)
     {
         return make_unexpected(common::DaemonErrorCode::kKeySlotEmpty);
@@ -118,7 +113,7 @@ Expected<bool, common::DaemonErrorCode> PqcProviderVerifyHandler::SingleShotVeri
     {
         return make_unexpected(common::DaemonErrorCode::kKeySlotEmpty);
     }
-    if (signature.data() == nullptr || signature.size() != GetSignatureSize())
+    if (signature.data() == nullptr || signature.size() != m_algorithm.output_size_bytes)
     {
         return make_unexpected(common::DaemonErrorCode::kInvalidArgument);
     }

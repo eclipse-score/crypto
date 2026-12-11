@@ -107,18 +107,12 @@ Expected<std::size_t, DaemonErrorCode> PqcProviderSignHandler::SingleShotSign(
     score::cpp::span<const std::uint8_t> data,
     score::cpp::span<std::uint8_t> signature)
 {
-    const auto algorithm_result = ValidateAlgorithm();
-    if (!algorithm_result.has_value())
-    {
-        return make_unexpected(algorithm_result.error());
-    }
-
     if (m_key == nullptr)
     {
         return make_unexpected(DaemonErrorCode::kKeySlotEmpty);
     }
 
-    const size_t expected_signature_length = GetSignatureSize();
+    const std::size_t expected_signature_length = m_algorithm.output_size_bytes;
     if (signature.data() == nullptr || signature.size() < expected_signature_length)
     {
         return make_unexpected(DaemonErrorCode::kInsufficientBufferSize);
