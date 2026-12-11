@@ -633,4 +633,42 @@ TEST(OpenSslCertParserTest, ParsesNotBeforeOneSecondBeforeUnixEpoch)
     EXPECT_EQ((*result)->GetNotBefore(), -1);
 }
 
+TEST(OpenSslCertParserTest, ExtractsSpkiForUnknownPublicKeyAlgorithm)
+{
+    auto pkey = GenerateRsaKey();
+    ASSERT_TRUE(pkey);
+
+    X509Ptr cert{X509_new()};
+    ASSERT_TRUE(cert);
+    X509_set_version(cert.get(), 2);
+    ASN1_INTEGER_set(X509_get_serialNumber(cert.get()), 1);
+    X509_gmtime_adj(X509_getm_notBefore(cert.get()), 0);
+    X509_gmtime_adj(X509_getm_notAfter(cert.get()), 365L * 24L * 3600L);
+
+    X509_NAME* name = X509_get_subject_name(cert.get());
+    X509_NAME_add_entry_by_txt(
+        name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("Unknown-Alg-Test"), -1, -1, 0);
+    X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("Eclipse"), -1, -1, 0);
+    X509_set_issuer_name(cert.get(), name);
+
+    // Inject an unrecognized OID and raw key bytes directly into SubjectPublicKeyInfo.
+    X509_PUBKEY* pubkey = X509_get_X509_PUBKEY(cert.get());
+    ASSERT_NE(pubkey, nullptr);
+    ASN1_OBJECT* oid = OBJ_txt2obj("1.2.3.4.5.6.7", 1);
+    ASSERT_NE(oid, nullptr);
+    auto* raw_key = static_cast<unsigned char*>(OPENSSL_malloc(4));
+    ASSERT_NE(raw_key, nullptr);
+    std::fill_n(raw_key, 4, 0xAB);
+    ASSERT_EQ(X509_PUBKEY_set0_param(pubkey, oid, V_ASN1_NULL, nullptr, raw_key, 4), 1);
+
+    ASSERT_GT(X509_sign(cert.get(), pkey.get(), EVP_sha256()), 0);
+    const auto der = X509ToDer(cert.get());
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto result = parser.ParseCertificate(der.data(), der.size(), FormatType::kDer);
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_FALSE((*result)->GetChainMetadata().public_key_der.empty());
+    EXPECT_TRUE((*result)->GetChainMetadata().public_key_algorithm.empty());
+}
 }  // namespace
