@@ -75,7 +75,7 @@ Expected<std::size_t, DaemonErrorCode> ScoreHashHandler::SingleShotHash(
 
 std::size_t ScoreHashHandler::GetDigestSize() const noexcept
 {
-    return (m_algorithm.category == AlgorithmCategory::kHash) ? m_algorithm.output_size : 0U;
+    return (m_algorithm.category == AlgorithmCategory::kHash) ? m_algorithm.output_size_bytes : 0U;
 }
 
 }  // namespace score::crypto::daemon::provider::score_provider::operations::hash
