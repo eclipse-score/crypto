@@ -354,17 +354,12 @@ Expected<std::shared_ptr<KeyEntry>, common::DaemonErrorCode> KeyManagementServic
     {
         return make_unexpected(common::DaemonErrorCode::kInvalidArgument);
     }
-    auto accessor = m_data_manager->getNodeAccessor(client_id, key_node_id);
-    if (!accessor.has_value())
+    auto resolved = ResolveKeyForOperation(client_id, key_node_id);
+    if (!resolved.has_value())
     {
-        return make_unexpected(common::DaemonErrorCode::kInvalidResourceId);
+        return make_unexpected(resolved.error());
     }
-    auto node = std::move(accessor.value()).downCast<KeyDataNode>();
-    if (!node.has_value() || !node.value()->GetKeyEntry())
-    {
-        return make_unexpected(common::DaemonErrorCode::kInvalidResourceId);
-    }
-    auto entry = node.value()->GetKeyEntry();
+    auto entry = std::move(resolved.value());
     const auto& handler = *entry->GetKeyHandler();
     if (entry->GetProviderId() != provider_id || handler.GetProviderId() != provider_id ||
         handler.GetHandle().provider_id != provider_id)
