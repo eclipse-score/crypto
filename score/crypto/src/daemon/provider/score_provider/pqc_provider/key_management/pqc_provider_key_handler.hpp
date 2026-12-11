@@ -44,8 +44,8 @@ class PqcProviderKeyHandler final : public key_management::IKeyHandler
     ~PqcProviderKeyHandler() override;
     PqcProviderKeyHandler(const PqcProviderKeyHandler&) = delete;
     PqcProviderKeyHandler& operator=(const PqcProviderKeyHandler&) = delete;
-    PqcProviderKeyHandler(const PqcProviderKeyHandler&&) = delete;
-    PqcProviderKeyHandler& operator=(const PqcProviderKeyHandler&&) = delete;
+    PqcProviderKeyHandler(PqcProviderKeyHandler&&) = delete;
+    PqcProviderKeyHandler& operator=(PqcProviderKeyHandler&&) = delete;
     /// @brief Return the provider metadata associated with the key.
     ///
     /// The returned metadata contains the provider ID, algorithm, permissions,
