@@ -8,20 +8,12 @@
     "url": "https://eclipse-score.github.io/inc_security_crypto/pr-199/"
   },
   {
-    "version": "pr-326",
-    "url": "https://eclipse-score.github.io/inc_security_crypto/pr-326/"
-  },
-  {
     "version": "pr-346",
     "url": "https://eclipse-score.github.io/inc_security_crypto/pr-346/"
   },
   {
     "version": "pr-352",
     "url": "https://eclipse-score.github.io/inc_security_crypto/pr-352/"
-  },
-  {
-    "version": "pr-356",
-    "url": "https://eclipse-score.github.io/inc_security_crypto/pr-356/"
   },
   {
     "version": "pr-357",
@@ -82,9 +74,5 @@
   {
     "version": "v0.1.0",
     "url": "https://eclipse-score.github.io/crypto/v0.1.0/"
-  },
-  {
-    "version": "pr-523",
-    "url": "https://eclipse-score.github.io/crypto/pr-523/"
   }
 ]
