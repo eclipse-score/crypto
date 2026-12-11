@@ -155,6 +155,143 @@ Provider Selection
    component shall use the corresponding fallback category only if the preferred
    provider is unavailable or does not support the requested operation.
 
+Certificate Verification
+========================
+
+.. comp_req:: Build a certification path to a trust anchor
+   :id: comp_req__crypto__cert_verify_path
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall verify a certificate by building a path from it
+   through the presented and untrusted certificates to a trust anchor.
+
+.. comp_req:: Verify at the requested time
+   :id: comp_req__crypto__cert_verify_time
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall evaluate certificate validity at the requested
+   verification time, and at the current time when none is requested.
+
+.. comp_req:: Report a completed verification as a result
+   :id: comp_req__crypto__cert_verify_result
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall report a completed verification, including a
+   rejected certificate, as a ``CertVerifyResult``, and shall report an error
+   only when the verification could not be performed.
+
+.. comp_req:: Terminate at a self-signed root
+   :id: comp_req__crypto__cert_root_required
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   With ``ChainTerminationPolicy::kRootRequired``, the Crypto component shall
+   accept a path only when it ends at a self-signed root among the trust
+   anchors.
+
+.. comp_req:: Terminate at the first trust anchor
+   :id: comp_req__crypto__cert_anchor_terminated
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   With ``ChainTerminationPolicy::kTrustStoreTerminated``, the Crypto
+   component shall accept a path that ends at the first trust anchor reached,
+   including an intermediate certificate.
+
+.. comp_req:: Provide the verified chain
+   :id: comp_req__crypto__cert_verified_chain
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   After a ``kValid`` result, the Crypto component shall provide the verified
+   chain, leaf first.
+
+.. comp_req:: Use the selected revocation sources
+   :id: comp_req__crypto__cert_revocation_sources
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall check revocation using only the sources
+   selected by ``RevocationCheckPolicy``.
+
+.. comp_req:: Report a revoked certificate
+   :id: comp_req__crypto__cert_revoked
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall report ``kRevoked`` for a certificate that
+   available revocation evidence identifies as revoked.
+
+.. comp_req:: Fail closed without revocation evidence
+   :id: comp_req__crypto__cert_fail_closed
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   With ``RevocationCoveragePolicy::kFailClosed``, the Crypto component shall
+   report ``kRevocationStatusUnavailable`` for a certificate that needs
+   checking and has no fresh applicable revocation evidence.
+
+.. comp_req:: Continue without revocation evidence
+   :id: comp_req__crypto__cert_best_effort
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   With ``RevocationCoveragePolicy::kBestEffort``, the Crypto component shall
+   not fail a verification only because fresh revocation evidence is missing.
+
 Hash Context Lifecycle
 ======================
 
