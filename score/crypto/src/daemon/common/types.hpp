@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "score/crypto/common/error_domain.hpp"
+#include "score/crypto/types/common.hpp"
 #include "score/span.hpp"
 
 namespace score::crypto::daemon::common
@@ -97,7 +98,7 @@ using ProviderName = std::string;
 // ProviderId: Numeric identifier assigned at runtime by ProviderManager
 using ProviderId = std::uint16_t;
 
-constexpr ProviderId kInvalidProviderId = std::numeric_limits<ProviderId>::max();
+constexpr ProviderId kInvalidProviderId = score::crypto::kUnboundProviderId;
 
 using OperationActor = uint16_t;
 using OperationAction = uint16_t;
