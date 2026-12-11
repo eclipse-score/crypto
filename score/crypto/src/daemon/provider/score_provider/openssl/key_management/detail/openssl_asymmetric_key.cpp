@@ -172,6 +172,10 @@ CreateImportedAsymmetricKey(common::ProviderId provider_id,
     // "public half unrestricted", which is the right default for a generated
     // key but would let an imported key ignore its slot's allowed_operations.
     handle.public_key_permissions = request.permissions;
+    if (!parsed.has_private_half)
+    {
+        handle.material_kind = key_management::KeyMaterialKind::kPublicKey;
+    }
 
     return std::make_shared<OpenSslKeyHandler>(std::move(owned_pkey), handle);
 }

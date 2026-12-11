@@ -17,7 +17,9 @@
 #include "score/crypto/src/daemon/common/algorithm_catalog.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <string_view>
 
 // Daemon helpers over score::crypto::kAlgorithmCatalog. The daemon resolves an
 // algorithm name to its catalog row once, where a request or a slot enters it
@@ -27,6 +29,69 @@
 
 namespace score::crypto::daemon::common
 {
+
+/// Standardized PQC identifiers from the algorithm catalog.
+inline constexpr std::string_view kMlDsa44Name{::score::crypto::ToAlgorithmName(::score::crypto::Algorithm::kMlDsa44)};
+inline constexpr std::string_view kMlDsa65Name{::score::crypto::ToAlgorithmName(::score::crypto::Algorithm::kMlDsa65)};
+inline constexpr std::string_view kMlDsa87Name{::score::crypto::ToAlgorithmName(::score::crypto::Algorithm::kMlDsa87)};
+inline constexpr std::string_view kMlKem512Name{::score::crypto::ToAlgorithmName(::score::crypto::Algorithm::kMlKem512)};
+inline constexpr std::string_view kMlKem768Name{::score::crypto::ToAlgorithmName(::score::crypto::Algorithm::kMlKem768)};
+inline constexpr std::string_view kMlKem1024Name{::score::crypto::ToAlgorithmName(::score::crypto::Algorithm::kMlKem1024)};
+
+/// @brief Identifies the operation family implemented by a PQC algorithm.
+enum class PqcAlgorithmKind : std::uint8_t
+{
+    kSignature,
+    kKem,
+};
+
+/// @brief Fixed-size properties for standardized PQC parameter sets.
+///
+/// All sizes are in bytes and follow AlgorithmDescriptor's encoding contract:
+/// raw public keys and expanded private keys, with signature or ciphertext as
+/// the primary output and a separate shared-secret output for KEMs. The provider
+/// remains responsible for validating the actual encoding.
+struct PqcAlgorithmInfo
+{
+    std::string_view name;                       ///< Standardized algorithm identifier.
+    PqcAlgorithmKind kind;                       ///< Defines whether the primary output is a signature or ciphertext.
+    std::size_t encoded_public_key_size_bytes;   ///< Raw public-key encoding length.
+    std::size_t encoded_private_key_size_bytes;  ///< Expanded private-key encoding length.
+    std::size_t signature_or_ciphertext_size_bytes;  ///< Primary output length.
+    std::size_t shared_secret_size_bytes;            ///< Additional KEM output length; zero for signature algorithms.
+};
+
+/// @brief Read standardized PQC sizes from an already resolved catalog descriptor.
+[[nodiscard]] inline constexpr std::optional<PqcAlgorithmInfo> LookupPqcAlgorithm(
+    const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
+{
+    if ((algorithm.key_type != ::score::crypto::KeyType::kMlDsa) &&
+        (algorithm.key_type != ::score::crypto::KeyType::kMlKem))
+    {
+        return std::nullopt;
+    }
+    return PqcAlgorithmInfo{
+        algorithm.name,
+        algorithm.key_type == ::score::crypto::KeyType::kMlDsa ? PqcAlgorithmKind::kSignature : PqcAlgorithmKind::kKem,
+        algorithm.encoded_public_key_size_bytes,
+        algorithm.encoded_private_key_size_bytes,
+        algorithm.output_size_bytes,
+        algorithm.shared_secret_size_bytes};
+}
+
+/// @brief Return whether the resolved row describes a PQC signature algorithm.
+[[nodiscard]] inline constexpr bool IsPqcSignatureAlgorithm(
+    const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
+{
+    return algorithm.key_type == ::score::crypto::KeyType::kMlDsa;
+}
+
+/// @brief Return whether the resolved row describes a PQC KEM algorithm.
+[[nodiscard]] inline constexpr bool IsPqcKemAlgorithm(
+    const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
+{
+    return algorithm.key_type == ::score::crypto::KeyType::kMlKem;
+}
 
 /// @brief Digest length in bytes of a hash function, from its hash row in the catalog.
 /// @return the length, or std::nullopt for HashFunction::kNone.
@@ -40,7 +105,7 @@ namespace score::crypto::daemon::common
     {
         if ((row.category == ::score::crypto::AlgorithmCategory::kHash) && (row.hash == hash))
         {
-            return row.output_size;
+            return row.output_size_bytes;
         }
     }
     return std::nullopt;
@@ -53,10 +118,18 @@ namespace score::crypto::daemon::common
 /// "RSA-PSS-2048-SHA256" or "ECDSA-P256-SHA256" names no key and yields
 /// std::nullopt, so it cannot be mistaken for a request for that many random
 /// bytes. For elliptic curves this is the byte length of one coordinate.
+/// For ML-DSA and ML-KEM it is the expanded private-key encoding length.
+/// This is a default key-material size, not a size for arbitrary import/export
+/// formats; query the provider when a particular encoding is required.
 /// @return key size in bytes, or std::nullopt if the row labels no key.
 [[nodiscard]] inline constexpr std::optional<std::size_t> LookupKeySize(
     const ::score::crypto::AlgorithmDescriptor& algorithm) noexcept
 {
+    if ((algorithm.key_type == ::score::crypto::KeyType::kMlDsa) ||
+        (algorithm.key_type == ::score::crypto::KeyType::kMlKem))
+    {
+        return algorithm.encoded_private_key_size_bytes;
+    }
     if ((algorithm.key_type == ::score::crypto::KeyType::kNone) ||
         ((algorithm.category == ::score::crypto::AlgorithmCategory::kSignature) &&
          (algorithm.key_type != ::score::crypto::KeyType::kEd25519)))
@@ -85,7 +158,7 @@ inline constexpr std::size_t kEd25519KeySize{
 /// Ed25519 signature size in bytes (RFC 8032).
 inline constexpr std::size_t kEd25519SignatureSize{
     ::score::crypto::GetAlgorithmDescriptor(::score::crypto::Algorithm::kEd25519).has_value()
-        ? ::score::crypto::GetAlgorithmDescriptor(::score::crypto::Algorithm::kEd25519)->output_size
+        ? ::score::crypto::GetAlgorithmDescriptor(::score::crypto::Algorithm::kEd25519)->output_size_bytes
         : 0U};
 
 static_assert((kEd25519KeySize == 32U) && (kEd25519SignatureSize == 64U), "Ed25519 sizes are fixed by RFC 8032");

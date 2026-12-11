@@ -121,7 +121,8 @@ class ProcessRunner:
             f"env {env_str} {self._binary} {args_str} > {self._log_file} 2>&1 & "
             f"echo $! > {self._pid_file}; wait $!; echo $? > {self._exit_file}"
         )
-        cmd = f"nohup sh -c {shlex.quote(wrapper)} > /dev/null 2>&1 &"
+        # Absolute path, since PATH on the QNX image holds only /proc/boot and /bin/sh is a link outside it.
+        cmd = f"nohup /bin/sh -c {shlex.quote(wrapper)} > /dev/null 2>&1 &"
         exit_code, output = self._target.execute(cmd)
         if exit_code != 0:
             logger.error(f"Failed to start process: {output.decode()}")
