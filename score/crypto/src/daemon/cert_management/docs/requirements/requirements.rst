@@ -191,6 +191,18 @@ Functional requirements
    The component shall not pass a certificate that is also a trust anchor as
    an untrusted certificate.
 
+.. comp_req:: Pass the chain termination policy
+   :id: comp_req__crypto_cert_mgmt__verif_chain_end
+   :version: 1
+   :reqtype: Functional
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto_cert_management
+
+   The component shall pass to the path validator the chain termination
+   policy selected by the client, whether or not a trust store is bound.
+
 .. comp_req:: Supply the CRLs for revocation checking
    :id: comp_req__crypto_cert_mgmt__verif_crls
    :version: 1

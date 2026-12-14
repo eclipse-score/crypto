@@ -49,8 +49,7 @@ struct PathValidationRequest
     std::vector<std::shared_ptr<score::crypto::daemon::cert_management::CertObject>> trust_anchors;
     /// CRLs available to the check. Entries are non-null.
     std::vector<std::shared_ptr<const score::crypto::daemon::cert_management::CrlData>> crls;
-    /// Where the chain may terminate. Standalone verification against ephemeral anchors uses
-    /// kTrustStoreTerminated, so the chain ends at the provided anchor.
+    /// Where the chain may terminate. Applies to every certificate in trust_anchors.
     score::crypto::ChainTerminationPolicy chain_termination{score::crypto::ChainTerminationPolicy::kRootRequired};
     /// Revocation sources to consult.
     score::crypto::RevocationCheckPolicy revocation_check{score::crypto::RevocationCheckPolicy::kNone};

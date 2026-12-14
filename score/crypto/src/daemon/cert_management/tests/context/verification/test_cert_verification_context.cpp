@@ -715,6 +715,32 @@ TEST_F(CertVerificationSessionTest, PassesACrlThatCarriesNoMetadata)
     EXPECT_FALSE(crls.front()->metadata.has_value());
 }
 
+TEST_F(CertVerificationSessionTest, PassesTheChainTerminationPolicyWithoutATrustStore)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_chain_end");
+    RecordProperty("Description",
+                   "With explicit trusted certificates and no bound trust store, the validator receives the default "
+                   "kRootRequired, and kTrustStoreTerminated once the client selects it.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    auto session = MakeSession();
+    ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
+    ASSERT_TRUE(session->SetTrusted({m_root_node}).has_value());
+
+    path_provider::PathValidationResult valid;
+    valid.result = score::crypto::CertVerifyResult::kValid;
+    m_log->next = valid;
+
+    ASSERT_TRUE(session->Verify().has_value());
+    session->SetChainTerminationPolicy(score::crypto::ChainTerminationPolicy::kTrustStoreTerminated);
+    ASSERT_TRUE(session->Verify().has_value());
+
+    ASSERT_EQ(m_log->requests.size(), 2U);
+    EXPECT_EQ(m_log->requests[0].chain_termination, score::crypto::ChainTerminationPolicy::kRootRequired);
+    EXPECT_EQ(m_log->requests[1].chain_termination, score::crypto::ChainTerminationPolicy::kTrustStoreTerminated);
+}
+
 // Reset clears the inputs, so a verification after it is refused without reaching the validator.
 TEST_F(CertVerificationSessionTest, ResetClearsTheInputsAndReleasesTheTrustStore)
 {

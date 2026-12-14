@@ -138,10 +138,7 @@ VerificationRequestBuilder::Build(const Inputs& inputs, std::optional<TrustStore
     request.leaf = inputs.leaf->object;
     request.untrusted = std::move(untrusted_certs);
     request.trust_anchors = std::move(anchors);
-    // Standalone anchors are ephemeral and end the chain at the anchor that was provided, which is what the
-    // partial-chain rule expresses. The client's policy applies to trust-store verification only.
-    request.chain_termination = trust_store.has_value() ? inputs.chain_termination
-                                                        : score::crypto::ChainTerminationPolicy::kTrustStoreTerminated;
+    request.chain_termination = inputs.chain_termination;
     request.revocation_check = inputs.revocation_check;
     request.revocation_coverage = inputs.revocation_coverage;
     request.verification_time_epoch_s = inputs.verification_time_epoch_s;
