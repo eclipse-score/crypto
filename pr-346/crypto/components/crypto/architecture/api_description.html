@@ -685,7 +685,11 @@ row, the operations they accept. The snapshot is taken on the first capability q
 after the daemon has initialized its providers at startup. Successful and
 confirmed-unsupported probes are cached per provider, catalog algorithm and
 operation. A backend error such as PKCS#11 <code class="docutils literal notranslate"><span class="pre">CKR_DEVICE_ERROR</span></code> is logged;
-only failed probes are retried on subsequent queries. Healthy-provider
+only failed probes are retried on subsequent queries. An error that would
+repeat for the same token and algorithm (<code class="docutils literal notranslate"><span class="pre">kUnsupportedOperation</span></code>, for
+example a token without <code class="docutils literal notranslate"><span class="pre">C_GetMechanismInfo</span></code>, <code class="docutils literal notranslate"><span class="pre">kUnsupportedAlgorithm</span></code> or
+<code class="docutils literal notranslate"><span class="pre">kInvalidArgument</span></code>) is cached as unsupported for that provider instead of
+retried. Healthy-provider
 results remain cached, including when another provider initializes later.
 Checking the initialized-provider set never initializes a provider.</p>
 <p>Capability replies report the union of confirmed support, so a failed probe
