@@ -16,6 +16,7 @@
 #include "score/crypto/types/certificate.hpp"
 #include "score/mw/log/logging.h"
 
+#include <openssl/asn1.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/x509.h>
@@ -74,6 +75,21 @@ score::crypto::Expected<std::optional<Sha256Digest>, Error> IssuerFingerprint(X5
         return std::optional<Sha256Digest>{result};
     }
     return std::optional<Sha256Digest>{};
+}
+
+// Whether @p candidate replaces @p incumbent as the CRL of their issuer: a numbered CRL beats an unnumbered one, a
+// higher number beats a lower one, and equal numbers or two unnumbered CRLs fall back to the later thisUpdate.
+bool Supersedes(const ParsedCrl& candidate, const ParsedCrl& incumbent)
+{
+    const ASN1_INTEGER* candidate_number = candidate.crl_number.get();
+    const ASN1_INTEGER* incumbent_number = incumbent.crl_number.get();
+    if ((candidate_number == nullptr) != (incumbent_number == nullptr))
+        return candidate_number != nullptr;
+
+    const int order = candidate_number == nullptr ? 0 : ASN1_INTEGER_cmp(candidate_number, incumbent_number);
+    if (order != 0)
+        return order > 0;
+    return candidate.metadata.this_update > incumbent.metadata.this_update;
 }
 
 // Keys the per-issuer selection by the issuer certificate fingerprint.
@@ -137,29 +153,29 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
             continue;
         }
 
+        UniqueAsn1Integer crl_number;
+        if (!ReadEncodedCrlNumber(crl.get(), crl_number))
+        {
+            score::mw::log::LogWarn() << kLogPrefix << "CRL has a malformed crlNumber, skipping";
+            continue;
+        }
+
         metadata.issuer_fingerprint = issuer_fingerprint.value().value();
-        candidates.push_back(ParsedCrl{std::move(crl), metadata});
+        candidates.push_back(ParsedCrl{std::move(crl), metadata, std::move(crl_number)});
     }
 
     // winner_by_issuer maps each issuer to the index of its selected CRL in candidates.
     std::unordered_map<std::string, std::size_t> winner_by_issuer;
     for (std::size_t i = 0U; i < candidates.size(); ++i)
     {
-        const auto& candidate = candidates[i].metadata;
-        const auto key = IssuerKey(candidate);
+        const auto key = IssuerKey(candidates[i].metadata);
         const auto current = winner_by_issuer.find(key);
         if (current == winner_by_issuer.end())
         {
             winner_by_issuer.emplace(key, i);
             continue;
         }
-
-        const auto& incumbent = candidates[current->second].metadata;
-        const bool has_higher_number =
-            candidate.crl_number != 0U && (incumbent.crl_number == 0U || candidate.crl_number > incumbent.crl_number);
-        const bool same_number_newer_time =
-            candidate.crl_number == incumbent.crl_number && candidate.this_update > incumbent.this_update;
-        if (has_higher_number || same_number_newer_time)
+        if (Supersedes(candidates[i], candidates[current->second]))
             current->second = i;
     }
 

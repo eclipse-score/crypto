@@ -144,7 +144,8 @@ struct CrlMetadata
         issuer_fingerprint{};  ///< SHA-256 fingerprint of the certificate that issued the CRL.
     int64_t this_update{0};    ///< CRL thisUpdate time in seconds since Unix epoch.
     int64_t next_update{0};    ///< Advertised refresh time in seconds since Unix epoch.
-    uint64_t crl_number{0U};   ///< CRL number, or zero if the CRL has no number.
+    /// CRL number, or zero if the CRL has no number or its number is negative or does not fit in 64 bits.
+    uint64_t crl_number{0U};
 };
 
 /// @brief Snapshot of a certificate slot's state and persistent CRL presence.

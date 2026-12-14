@@ -33,6 +33,9 @@ struct ParsedCrl
 {
     UniqueX509Crl value;
     score::crypto::CrlMetadata metadata;
+    /// The encoded crlNumber, which orders the CRLs of one issuer. Null when the CRL has no number.
+    /// metadata.crl_number is for inspection only and reads 0 for a number wider than 64 bits.
+    UniqueAsn1Integer crl_number;
 };
 
 /// @brief Parses CRLs and keeps one per issuer.
@@ -43,10 +46,12 @@ struct ParsedCrl
 /// skipped. A CRL whose bytes carry no nextUpdate has no expiry bound and is skipped; supplied metadata is not
 /// required for this check.
 ///
-/// Per issuer, the CRL with the highest CRL number wins, and a numbered CRL beats an unnumbered one. Equal numbers
-/// fall back to the latest thisUpdate, and a full tie keeps the earlier CRL. CRLs that fail to parse, that no
-/// candidate issuer signed, whose metadata does not match, or that have no nextUpdate are skipped, so they take no
-/// part in the per-issuer selection. The returned CRLs keep the order of @p crls.
+/// Per issuer, the CRL with the highest CRL number wins, and a numbered CRL beats an unnumbered one. The encoded
+/// numbers are compared, so numbers of any width are ordered by value and a CRL numbered 0 counts as numbered. Equal
+/// numbers, or two unnumbered CRLs, fall back to the latest thisUpdate, and a full tie keeps the earlier CRL. CRLs
+/// that fail to parse, that no candidate issuer signed, whose metadata does not match, that have no nextUpdate, or
+/// whose crlNumber cannot be decoded or occurs more than once are skipped, so they take no part in the per-issuer
+/// selection. The returned CRLs keep the order of @p crls.
 ///
 /// @param crls CRLs to consider; entries must not be null.
 /// @param issuer_candidates Certificates that may have issued the CRLs (leaf, untrusted, trust anchors).

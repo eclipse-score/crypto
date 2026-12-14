@@ -16,6 +16,7 @@
 #include "score/crypto/src/daemon/provider/score_provider/openssl/cert_management/openssl_cert_parser.hpp"
 
 #include <openssl/asn1.h>
+#include <openssl/bn.h>
 #include <openssl/evp.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
@@ -118,13 +119,13 @@ X509Ptr MakeCaCert(EVP_PKEY* key)
     return cert;
 }
 
-// CRL issued under the CA's name and signed with @p signer. A null @p crl_number omits the
-// crlNumber extension, which makes the CRL unnumbered. @p with_next_update false omits nextUpdate.
-CrlPtr MakeCrl(X509* ca_cert,
-               EVP_PKEY* signer,
-               std::int64_t this_update,
-               std::optional<long> crl_number,
-               bool with_next_update = true)
+// CRL issued under the CA's name and signed with @p signer. A null @p crl_number omits the crlNumber extension,
+// which makes the CRL unnumbered. @p with_next_update false omits nextUpdate.
+CrlPtr MakeCrlWithNumber(X509* ca_cert,
+                         EVP_PKEY* signer,
+                         std::int64_t this_update,
+                         ASN1_INTEGER* crl_number,
+                         bool with_next_update)
 {
     CrlPtr crl{X509_CRL_new()};
     if (!crl)
@@ -150,13 +151,69 @@ CrlPtr MakeCrl(X509* ca_cert,
     }
 #endif
 
-    if (crl_number.has_value())
+    if (crl_number != nullptr)
     {
-        Asn1IntegerPtr number{ASN1_INTEGER_new()};
-        ASN1_INTEGER_set(number.get(), *crl_number);
-        X509_CRL_add1_ext_i2d(crl.get(), NID_crl_number, number.get(), 0, 0);
+        X509_CRL_add1_ext_i2d(crl.get(), NID_crl_number, crl_number, 0, 0);
     }
 
+    X509_CRL_sign(crl.get(), signer, EVP_sha256());
+    return crl;
+}
+
+// As MakeCrlWithNumber(), with the number given as a long. An empty @p crl_number makes the CRL unnumbered.
+CrlPtr MakeCrl(X509* ca_cert,
+               EVP_PKEY* signer,
+               std::int64_t this_update,
+               std::optional<long> crl_number,
+               bool with_next_update = true)
+{
+    Asn1IntegerPtr number;
+    if (crl_number.has_value())
+    {
+        number.reset(ASN1_INTEGER_new());
+        ASN1_INTEGER_set(number.get(), *crl_number);
+    }
+    return MakeCrlWithNumber(ca_cert, signer, this_update, number.get(), with_next_update);
+}
+
+// As MakeCrlWithNumber(), with the number given in hexadecimal, so that it may be wider than 64 bits.
+CrlPtr MakeCrlWithHexNumber(X509* ca_cert, EVP_PKEY* signer, std::int64_t this_update, const char* hex_number)
+{
+    BIGNUM* value = nullptr;
+    if (BN_hex2bn(&value, hex_number) == 0)
+    {
+        return {};
+    }
+    Asn1IntegerPtr number{BN_to_ASN1_INTEGER(value, nullptr)};
+    BN_free(value);
+    if (!number)
+    {
+        return {};
+    }
+    return MakeCrlWithNumber(ca_cert, signer, this_update, number.get(), true);
+}
+
+// Unnumbered CRL with a crlNumber extension added whose value is an ASN.1 NULL in place of an INTEGER, signed again.
+CrlPtr MakeCrlWithUndecodableNumber(X509* ca_cert, EVP_PKEY* signer, std::int64_t this_update)
+{
+    CrlPtr crl = MakeCrl(ca_cert, signer, this_update, std::nullopt);
+    if (!crl)
+    {
+        return {};
+    }
+    const unsigned char null_value[]{0x05U, 0x00U};
+    std::unique_ptr<ASN1_OCTET_STRING, decltype(&ASN1_OCTET_STRING_free)> value{ASN1_OCTET_STRING_new(),
+                                                                                &ASN1_OCTET_STRING_free};
+    if (!value || ASN1_OCTET_STRING_set(value.get(), null_value, sizeof(null_value)) != 1)
+    {
+        return {};
+    }
+    std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> extension{
+        X509_EXTENSION_create_by_NID(nullptr, NID_crl_number, 0, value.get()), &X509_EXTENSION_free};
+    if (!extension || X509_CRL_add_ext(crl.get(), extension.get(), -1) != 1)
+    {
+        return {};
+    }
     X509_CRL_sign(crl.get(), signer, EVP_sha256());
     return crl;
 }
@@ -275,6 +332,63 @@ TEST_F(OpenSslCrlSelectionTest, EqualCrlNumberLatestThisUpdateWins)
     ASSERT_EQ(selected->size(), 1U);
     EXPECT_EQ((*selected)[0].metadata.crl_number, 7U);
     EXPECT_EQ((*selected)[0].metadata.this_update, kBaseTime + 60);
+}
+
+// 2^64 does not fit the 64-bit metadata value; the encoded number still orders it above 1, whose thisUpdate is newer.
+TEST_F(OpenSslCrlSelectionTest, OversizedCrlNumberWinsOverSmallerNumber)
+{
+    const auto oversized = MakeCrlWithHexNumber(ca_cert_.get(), ca_key_.get(), kBaseTime, "010000000000000000");
+    const auto small = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime + 1000, 1L);
+    ASSERT_NE(oversized.get(), nullptr);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(small.get()), MakeDerCrlData(oversized.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 1U);
+    EXPECT_EQ((*selected)[0].metadata.this_update, kBaseTime);
+}
+
+// 2^64 + 1 and 2^64 are ordered by value, not by thisUpdate; the larger number has the older thisUpdate.
+TEST_F(OpenSslCrlSelectionTest, OversizedCrlNumbersAreOrderedByValue)
+{
+    const auto larger = MakeCrlWithHexNumber(ca_cert_.get(), ca_key_.get(), kBaseTime, "010000000000000001");
+    const auto smaller = MakeCrlWithHexNumber(ca_cert_.get(), ca_key_.get(), kBaseTime + 1000, "010000000000000000");
+    ASSERT_NE(larger.get(), nullptr);
+    ASSERT_NE(smaller.get(), nullptr);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(smaller.get()), MakeDerCrlData(larger.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 1U);
+    EXPECT_EQ((*selected)[0].metadata.this_update, kBaseTime);
+}
+
+// A CRL numbered 0 is numbered, so it beats an unnumbered CRL whose thisUpdate is newer.
+TEST_F(OpenSslCrlSelectionTest, CrlNumberedZeroBeatsUnnumberedCrl)
+{
+    const auto zero = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 0L);
+    const auto unnumbered = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime + 1000, std::nullopt);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(unnumbered.get()), MakeDerCrlData(zero.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 1U);
+    EXPECT_EQ((*selected)[0].metadata.this_update, kBaseTime);
+}
+
+// A crlNumber that is not an INTEGER cannot order the CRL, which is skipped.
+TEST_F(OpenSslCrlSelectionTest, CrlWithUndecodableNumberIsSkipped)
+{
+    const auto malformed = MakeCrlWithUndecodableNumber(ca_cert_.get(), ca_key_.get(), kBaseTime);
+    ASSERT_NE(malformed.get(), nullptr);
+
+    const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(malformed.get())}, candidates_);
+
+    ASSERT_TRUE(selected.has_value());
+    EXPECT_TRUE(selected->empty());
 }
 
 // The name matches the CA, but the signature does not verify under the CA key.
