@@ -54,20 +54,14 @@ void AppendUnique(std::vector<CertObject::Sptr>& certificates, const CertObject:
     }
 }
 
-/// Append a CRL snapshot unless it is absent or already listed. A CRL without a nextUpdate has no expiry bound, so it
-/// is not offered as revocation evidence; it is logged and left out.
-void AppendUsableCrl(std::vector<CrlData::Sptrc>& crls, const CrlData::Sptrc& crl)
+/// Append a CRL snapshot unless it is absent or already listed. The snapshot is passed on whether or not it carries
+/// metadata; the path validator derives the metadata from the CRL bytes and applies the nextUpdate requirement.
+void AppendCrl(std::vector<CrlData::Sptrc>& crls, const CrlData::Sptrc& crl)
 {
-    if (!crl || std::find(crls.begin(), crls.end(), crl) != crls.end())
+    if (crl && std::find(crls.begin(), crls.end(), crl) == crls.end())
     {
-        return;
+        crls.push_back(crl);
     }
-    if (!crl->metadata.has_value() || crl->metadata->next_update == 0)
-    {
-        score::mw::log::LogWarn() << kLogPrefix << "A CRL without a nextUpdate is not used for revocation";
-        return;
-    }
-    crls.push_back(crl);
 }
 
 }  // namespace
@@ -176,7 +170,7 @@ VerificationRequestBuilder::Build(const Inputs& inputs, std::optional<TrustStore
             {
                 return score::crypto::make_unexpected(crl.error());
             }
-            AppendUsableCrl(request.crls, crl.value());
+            AppendCrl(request.crls, crl.value());
         }
         if (store)
         {
@@ -187,7 +181,7 @@ VerificationRequestBuilder::Build(const Inputs& inputs, std::optional<TrustStore
             }
             for (const auto& crl : store_crls.value())
             {
-                AppendUsableCrl(request.crls, crl);
+                AppendCrl(request.crls, crl);
             }
         }
     }

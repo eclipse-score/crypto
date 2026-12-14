@@ -40,11 +40,13 @@ struct ParsedCrl
 /// Each CRL is parsed from its own bytes and format. Its issuer is the candidate whose subject matches the CRL issuer
 /// name and whose key verifies the CRL signature. When the caller supplied metadata for a CRL, its fingerprint must
 /// match the digest of the parsed CRL; a mismatch means the metadata does not describe these bytes, and the CRL is
-/// skipped.
+/// skipped. A CRL whose bytes carry no nextUpdate has no expiry bound and is skipped; supplied metadata is not
+/// required for this check.
 ///
 /// Per issuer, the CRL with the highest CRL number wins, and a numbered CRL beats an unnumbered one. Equal numbers
 /// fall back to the latest thisUpdate, and a full tie keeps the earlier CRL. CRLs that fail to parse, that no
-/// candidate issuer signed, or whose metadata does not match are skipped. The returned CRLs keep the order of @p crls.
+/// candidate issuer signed, whose metadata does not match, or that have no nextUpdate are skipped, so they take no
+/// part in the per-issuer selection. The returned CRLs keep the order of @p crls.
 ///
 /// @param crls CRLs to consider; entries must not be null.
 /// @param issuer_candidates Certificates that may have issued the CRLs (leaf, untrusted, trust anchors).

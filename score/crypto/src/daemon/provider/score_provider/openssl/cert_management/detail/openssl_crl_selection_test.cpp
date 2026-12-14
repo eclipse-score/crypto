@@ -119,8 +119,12 @@ X509Ptr MakeCaCert(EVP_PKEY* key)
 }
 
 // CRL issued under the CA's name and signed with @p signer. A null @p crl_number omits the
-// crlNumber extension, which makes the CRL unnumbered.
-CrlPtr MakeCrl(X509* ca_cert, EVP_PKEY* signer, std::int64_t this_update, std::optional<long> crl_number)
+// crlNumber extension, which makes the CRL unnumbered. @p with_next_update false omits nextUpdate.
+CrlPtr MakeCrl(X509* ca_cert,
+               EVP_PKEY* signer,
+               std::int64_t this_update,
+               std::optional<long> crl_number,
+               bool with_next_update = true)
 {
     CrlPtr crl{X509_CRL_new()};
     if (!crl)
@@ -134,10 +138,16 @@ CrlPtr MakeCrl(X509* ca_cert, EVP_PKEY* signer, std::int64_t this_update, std::o
     Asn1TimePtr next{ASN1_TIME_set(nullptr, static_cast<time_t>(this_update + kOneDay))};
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
     X509_CRL_set1_lastUpdate(crl.get(), last.get());
-    X509_CRL_set1_nextUpdate(crl.get(), next.get());
+    if (with_next_update)
+    {
+        X509_CRL_set1_nextUpdate(crl.get(), next.get());
+    }
 #else
     X509_CRL_set_lastUpdate(crl.get(), last.get());
-    X509_CRL_set_nextUpdate(crl.get(), next.get());
+    if (with_next_update)
+    {
+        X509_CRL_set_nextUpdate(crl.get(), next.get());
+    }
 #endif
 
     if (crl_number.has_value())
@@ -292,6 +302,32 @@ TEST_F(OpenSslCrlSelectionTest, UnparseableCrlIsSkipped)
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
     EXPECT_EQ((*selected)[0].metadata.crl_number, 1U);
+}
+
+// A CRL without nextUpdate has no expiry bound; the check reads the bytes, as no metadata is supplied.
+TEST_F(OpenSslCrlSelectionTest, CrlWithoutNextUpdateIsSkipped)
+{
+    const auto unbounded = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L, /*with_next_update=*/false);
+
+    const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(unbounded.get())}, candidates_);
+
+    ASSERT_TRUE(selected.has_value());
+    EXPECT_TRUE(selected->empty());
+}
+
+// A skipped CRL without nextUpdate does not displace a usable CRL of the same issuer with a lower number.
+TEST_F(OpenSslCrlSelectionTest, CrlWithoutNextUpdateDoesNotDisplaceUsableCrl)
+{
+    const auto unbounded = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 2L, /*with_next_update=*/false);
+    const auto bounded = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(unbounded.get()), MakeDerCrlData(bounded.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 1U);
+    EXPECT_EQ((*selected)[0].metadata.crl_number, 1U);
+    EXPECT_NE((*selected)[0].metadata.next_update, 0);
 }
 
 // Metadata supplied with the CRL must describe the CRL bytes; a zeroed fingerprint does not.

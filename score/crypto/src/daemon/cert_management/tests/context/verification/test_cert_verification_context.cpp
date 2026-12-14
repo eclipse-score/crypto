@@ -682,6 +682,39 @@ TEST_F(CertVerificationSessionTest, PassesNoCrlsWhenNoRevocationSourceIsSelected
     EXPECT_TRUE(m_log->requests.front().crls.empty());
 }
 
+TEST_F(CertVerificationSessionTest, PassesACrlThatCarriesNoMetadata)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_crls");
+    RecordProperty("Description",
+                   "A CRL held for an input certificate is passed to the validator with its bytes and format when "
+                   "it carries no metadata.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    auto session = MakeSession();
+    ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
+    ASSERT_TRUE(session->SetTrusted({m_root_node}).has_value());
+
+    const auto leaf_entry = m_service->ResolveCertEntry(kClient, m_leaf_node);
+    ASSERT_TRUE(leaf_entry.has_value());
+    const std::vector<std::uint8_t> crl_bytes{0x30U, 0x03U, 0x02U};
+    leaf_entry.value()->AttachSessionCrl(cert::CrlData{crl_bytes, FormatType::kDer, std::nullopt});
+    session->SetRevocationCheckPolicy(score::crypto::RevocationCheckPolicy::kCrlOnly);
+
+    path_provider::PathValidationResult valid;
+    valid.result = score::crypto::CertVerifyResult::kValid;
+    m_log->next = valid;
+    ASSERT_TRUE(session->Verify().has_value());
+
+    ASSERT_EQ(m_log->requests.size(), 1U);
+    const auto& crls = m_log->requests.front().crls;
+    ASSERT_EQ(crls.size(), 1U);
+    ASSERT_NE(crls.front(), nullptr);
+    EXPECT_EQ(crls.front()->bytes, crl_bytes);
+    EXPECT_EQ(crls.front()->format, FormatType::kDer);
+    EXPECT_FALSE(crls.front()->metadata.has_value());
+}
+
 // Reset clears the inputs, so a verification after it is refused without reaching the validator.
 TEST_F(CertVerificationSessionTest, ResetClearsTheInputsAndReleasesTheTrustStore)
 {

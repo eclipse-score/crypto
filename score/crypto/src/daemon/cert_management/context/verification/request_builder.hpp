@@ -72,8 +72,8 @@ class VerificationRequestBuilder final
     /// Anchors are the explicit trusted certificates followed by the enabled members of the bound trust store. In
     /// standalone mode, with no trust store bound, the chain termination policy is kTrustStoreTerminated whatever the
     /// inputs say, because the standalone anchors end the chain. CRLs are collected only when a revocation source is
-    /// selected, from the certificate nodes and then from the bound store. A CRL without a nextUpdate is not passed to
-    /// the validator.
+    /// selected, from the certificate nodes and then from the bound store. Each CRL snapshot is passed whether or not
+    /// it carries metadata; the validator derives the metadata from the CRL bytes and refuses a CRL without nextUpdate.
     /// @param inputs Verification inputs.
     /// @param trust_store Trust store bound by the session, when one is bound.
     /// @return The request. kInvalidArgument when no leaf is set or no trust anchor is available. A read failure

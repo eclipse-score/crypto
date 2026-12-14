@@ -129,6 +129,13 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
             score::mw::log::LogWarn() << kLogPrefix << "CRL metadata does not match the CRL bytes, skipping";
             continue;
         }
+        // OpenSSL treats a CRL without nextUpdate as never expiring, so it would establish non-revocation without a
+        // time bound. The check reads the CRL bytes, not the metadata supplied with them.
+        if (metadata.next_update == 0)
+        {
+            score::mw::log::LogWarn() << kLogPrefix << "CRL has no nextUpdate, skipping";
+            continue;
+        }
 
         metadata.issuer_fingerprint = issuer_fingerprint.value().value();
         candidates.push_back(ParsedCrl{std::move(crl), metadata});
