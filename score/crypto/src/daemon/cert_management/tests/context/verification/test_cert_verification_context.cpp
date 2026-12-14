@@ -198,7 +198,7 @@ std::shared_ptr<provider::ProviderManager> MakeProviderManager(
     const std::shared_ptr<openssl_ns::OpenSslCertParser>& parser,
     std::shared_ptr<ValidationLog> log)
 {
-    auto manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+    auto manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
     EXPECT_TRUE(manager->RegisterProvider("OPENSSL",
                                           std::make_shared<VerificationProvider>(parser, std::move(log)),
                                           common::CryptoProviderType::SOFTWARE));
@@ -211,7 +211,7 @@ std::shared_ptr<provider::ProviderManager> MakeProviderManager(
 std::shared_ptr<provider::ProviderManager> MakeHardwareAndSoftwareProviderManager(
     const std::shared_ptr<openssl_ns::OpenSslCertParser>& parser)
 {
-    auto manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+    auto manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
     EXPECT_TRUE(manager->RegisterProvider(
         "TOKEN", std::make_shared<VerificationProvider>(parser, nullptr), common::CryptoProviderType::HARDWARE));
     auto software = std::make_shared<VerificationProvider>(parser, std::make_shared<ValidationLog>());
