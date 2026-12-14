@@ -67,7 +67,7 @@ ScoreHandlerFactory::ScoreHandlerFactory(std::shared_ptr<key_management::IKeyFac
 }
 
 // ---------------------------------------------------------------------------
-// Default implementations — return unsupported
+// Default provider hooks — return kUnsupportedOperation when not overridden.
 // ---------------------------------------------------------------------------
 
 ::score::Result<common::Handler::Sptr> ScoreHandlerFactory::CreateHashHandler(const AlgorithmDescriptor& /*algorithm*/)

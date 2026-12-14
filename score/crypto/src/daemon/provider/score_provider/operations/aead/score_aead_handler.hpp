@@ -99,7 +99,7 @@ class ScoreAeadHandler : public score::crypto::daemon::common::Handler
     /// @brief Tag length in bytes the algorithm produces (16 for AES-GCM).
     [[nodiscard]] std::size_t GetTagSize() const noexcept
     {
-        return m_algorithm.output_size;
+        return m_algorithm.output_size_bytes;
     }
 
     // -----------------------------------------------------------------------

@@ -38,7 +38,7 @@ using OperationAction = common::OperationAction;
 // Authenticated encryption (AEAD) operations
 // ============================================================================
 // The direction (encrypt / decrypt) is fixed at CTX_CREATE time via param[4].
-// Nonce and tag lengths come from the algorithm's catalog row (iv_size and output_size: 12 and 16 bytes for AES-GCM).
+// Nonce and tag lengths come from the catalog row: iv_size and output_size_bytes, 12 and 16 bytes for AES-GCM.
 // A zero-length SHM buffer cannot exist, so the output slot of an empty payload may carry an empty DataBuffer.
 // ============================================================================
 

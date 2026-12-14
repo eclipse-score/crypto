@@ -19,6 +19,7 @@
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_factory.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_slot_handler.hpp"
 #include "score/crypto/src/daemon/provider/executors/key_mgmt_context.hpp"
+#include "score/crypto/src/daemon/provider/exports/key_exporter.hpp"
 
 #include <memory>
 #include <string>
@@ -38,7 +39,8 @@ class KeyManagementExecutor final
   public:
     KeyManagementExecutor(std::shared_ptr<key_management::IKeyFactory> factory,
                           std::shared_ptr<key_management::IKeySlotHandler> slot_handler,
-                          std::shared_ptr<key_management::KeyManagementService> service);
+                          std::shared_ptr<key_management::KeyManagementService> service,
+                          std::shared_ptr<IKeyExporter> exporter = nullptr);
     ~KeyManagementExecutor() = default;
 
     KeyManagementExecutor(const KeyManagementExecutor&) = delete;
@@ -60,6 +62,34 @@ class KeyManagementExecutor final
     std::shared_ptr<key_management::IKeyFactory> m_factory;
     std::shared_ptr<key_management::IKeySlotHandler> m_slot_handler;
     std::shared_ptr<key_management::KeyManagementService> m_service;
+    std::shared_ptr<IKeyExporter> m_exporter;
+
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleGetEncapsulationCiphertextSize(
+        const common::RequestParameters& request);
+
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleEncapsulateKey(
+        const KeyMgmtExecutionContext& ctx,
+        const common::RequestParameters& request);
+
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleDecapsulateKey(
+        const KeyMgmtExecutionContext& ctx,
+        const common::RequestParameters& request);
+
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleImport(
+        const KeyMgmtExecutionContext& ctx,
+        const common::RequestParameters& request);
+
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleGetExportKeySize(
+        const KeyMgmtExecutionContext& ctx,
+        const common::RequestParameters& request);
+
+    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleExportKey(
+        const KeyMgmtExecutionContext& ctx,
+        const common::RequestParameters& request);
+
+    [[nodiscard]] Expected<data_manager::DataNodeId, score::crypto::daemon::common::DaemonErrorCode> RegisterOutput(
+        const KeyMgmtExecutionContext& ctx,
+        key_management::IKeyHandler::Sptr key);
 
     /// Primary provider of a resolved slot; kProviderNotAvailable if none is registered.
     [[nodiscard]] Expected<common::ProviderId, score::crypto::daemon::common::DaemonErrorCode> OwnerOf(
@@ -72,17 +102,6 @@ class KeyManagementExecutor final
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleLoad(
         const KeyMgmtExecutionContext& ctx,
         common::RequestParameters& request);
-
-    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleImport(
-        const KeyMgmtExecutionContext& ctx,
-        common::RequestParameters& request);
-
-    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleExport(
-        const KeyMgmtExecutionContext& ctx,
-        common::RequestParameters& request);
-
-    [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
-    HandleGetExportSize(const KeyMgmtExecutionContext& ctx, common::RequestParameters& request);
 
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> HandleRelease(
         std::uint64_t client_id,

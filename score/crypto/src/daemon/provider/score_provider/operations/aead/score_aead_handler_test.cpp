@@ -350,7 +350,7 @@ TEST_F(ScoreAeadHandlerTest, GetTagSizeFollowsTheTagLengthOfTheRow)
     constexpr std::uint16_t kShortTagSize = 12U;
     auto descriptor = GetAlgorithmDescriptor("AES-128-GCM");
     ASSERT_TRUE(descriptor.has_value());
-    descriptor.value().output_size = kShortTagSize;
+    descriptor.value().output_size_bytes = kShortTagSize;
     FakeAeadHandler handler{descriptor.value()};
     common::InitializationParams params;
     params.context_creation_params.resize(common::kContextModeParamIndex + 1U);
