@@ -82,5 +82,9 @@
   {
     "version": "pr-531",
     "url": "https://eclipse-score.github.io/crypto/pr-531/"
+  },
+  {
+    "version": "pr-537",
+    "url": "https://eclipse-score.github.io/crypto/pr-537/"
   }
 ]
