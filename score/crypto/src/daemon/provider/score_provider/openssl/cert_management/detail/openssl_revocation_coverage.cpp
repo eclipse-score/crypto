@@ -13,7 +13,11 @@
 
 #include "score/crypto/src/daemon/provider/score_provider/openssl/cert_management/detail/openssl_revocation_coverage.hpp"
 
+#include "score/crypto/types/certificate.hpp"
+
 #include <openssl/x509.h>
+
+#include <cstdint>
 
 namespace score::crypto::daemon::provider::openssl::detail
 {
@@ -36,6 +40,13 @@ bool IsUnavailableCrlError(int x509_err)
     }
 }
 
+// A CRL is fresh when the verification time lies within its thisUpdate/nextUpdate window and both times are present.
+bool IsFresh(const score::crypto::CrlMetadata& times, std::int64_t verification_time)
+{
+    return times.this_update != 0 && times.this_update <= verification_time && times.next_update != 0 &&
+           times.next_update >= verification_time;
+}
+
 }  // namespace
 
 int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx)
@@ -44,11 +55,28 @@ int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx)
         return 1;
 
     auto* state = static_cast<RevocationCoverageState*>(X509_STORE_CTX_get_app_data(ctx));
+    if (state != nullptr && X509_STORE_CTX_get_error(ctx) == X509_V_ERR_CERT_REVOKED)
+        state->revoking_crl = X509_STORE_CTX_get0_current_crl(ctx);
     if (state == nullptr || !state->best_effort || !IsUnavailableCrlError(X509_STORE_CTX_get_error(ctx)))
         return 0;
 
     X509_STORE_CTX_set_error(ctx, X509_V_OK);
     return 1;
+}
+
+bool IsRevocationIndeterminate(const std::vector<ParsedCrl>& selected,
+                               const X509_CRL* revoking_crl,
+                               std::int64_t verification_time)
+{
+    if (revoking_crl == nullptr)
+        return true;
+
+    for (const auto& candidate : selected)
+    {
+        if (candidate.value.get() == revoking_crl)
+            return !IsFresh(candidate.metadata, verification_time);
+    }
+    return true;
 }
 
 bool HasStaleRevocationEntry(const std::vector<ParsedCrl>& selected,
@@ -60,10 +88,7 @@ bool HasStaleRevocationEntry(const std::vector<ParsedCrl>& selected,
 
     for (const auto& candidate : selected)
     {
-        const auto& times = candidate.metadata;
-        const bool fresh = times.this_update != 0 && times.this_update <= verification_time && times.next_update != 0 &&
-                           times.next_update >= verification_time;
-        if (fresh)
+        if (IsFresh(candidate.metadata, verification_time))
             continue;
 
         for (int index = 0; index < sk_X509_num(verified_path); ++index)

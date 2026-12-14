@@ -16,6 +16,12 @@
 
 #include <gtest/gtest.h>
 
+#include <openssl/asn1.h>
+#include <openssl/evp.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
@@ -88,6 +94,215 @@ PathValidationRequest BasicRequest(const BasicPair& pair)
     request.leaf = pair.leaf;
     request.trust_anchors = {pair.root};
     request.verification_time_epoch_s = std::max(pair.leaf->GetNotBefore(), pair.root->GetNotBefore()) + kSlackSeconds;
+    return request;
+}
+
+// ---------------------------------------------------------------------------
+// Generated three-level chain, for CRLs with chosen validity windows
+// ---------------------------------------------------------------------------
+
+struct EvpPkeyDeleter
+{
+    void operator()(EVP_PKEY* p) const noexcept
+    {
+        EVP_PKEY_free(p);
+    }
+};
+struct X509Deleter
+{
+    void operator()(X509* p) const noexcept
+    {
+        X509_free(p);
+    }
+};
+struct X509CrlDeleter
+{
+    void operator()(X509_CRL* p) const noexcept
+    {
+        X509_CRL_free(p);
+    }
+};
+struct Asn1TimeDeleter
+{
+    void operator()(ASN1_TIME* p) const noexcept
+    {
+        ASN1_TIME_free(p);
+    }
+};
+using EvpPkeyPtr = std::unique_ptr<EVP_PKEY, EvpPkeyDeleter>;
+using X509Ptr = std::unique_ptr<X509, X509Deleter>;
+using X509CrlPtr = std::unique_ptr<X509_CRL, X509CrlDeleter>;
+using Asn1TimePtr = std::unique_ptr<ASN1_TIME, Asn1TimeDeleter>;
+
+// Verification time of the generated chain; the certificates are valid one year either side of it.
+constexpr std::int64_t kChainTime{1700000000};
+constexpr std::int64_t kOneDay{86400};
+constexpr std::int64_t kOneYear{365 * kOneDay};
+
+EvpPkeyPtr GenerateRsaKey()
+{
+    std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> ctx{EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr),
+                                                                    &EVP_PKEY_CTX_free};
+    EVP_PKEY* key = nullptr;
+    if (!ctx || EVP_PKEY_keygen_init(ctx.get()) <= 0 || EVP_PKEY_CTX_set_rsa_keygen_bits(ctx.get(), 2048) <= 0 ||
+        EVP_PKEY_keygen(ctx.get(), &key) <= 0)
+        return {};
+    return EvpPkeyPtr{key};
+}
+
+// Certificate for @p subject_key named @p common_name, signed by @p issuer_key. A null @p issuer makes it self-signed.
+// A CA certificate carries basicConstraints CA:TRUE.
+X509Ptr MakeCertificate(const char* common_name,
+                        long serial,
+                        EVP_PKEY* subject_key,
+                        X509* issuer,
+                        EVP_PKEY* issuer_key,
+                        bool is_ca)
+{
+    X509Ptr certificate{X509_new()};
+    if (!certificate)
+        return {};
+    X509_set_version(certificate.get(), 2);  // 2 = X.509 v3 in OpenSSL's enum
+    ASN1_INTEGER_set(X509_get_serialNumber(certificate.get()), serial);
+    ASN1_TIME_set(X509_getm_notBefore(certificate.get()), static_cast<time_t>(kChainTime - kOneYear));
+    ASN1_TIME_set(X509_getm_notAfter(certificate.get()), static_cast<time_t>(kChainTime + kOneYear));
+    X509_set_pubkey(certificate.get(), subject_key);
+
+    X509_NAME* subject = X509_get_subject_name(certificate.get());
+    X509_NAME_add_entry_by_txt(
+        subject, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(common_name), -1, -1, 0);
+    X509_set_issuer_name(certificate.get(), issuer == nullptr ? subject : X509_get_subject_name(issuer));
+
+    if (is_ca)
+    {
+        std::unique_ptr<BASIC_CONSTRAINTS, decltype(&BASIC_CONSTRAINTS_free)> constraints{BASIC_CONSTRAINTS_new(),
+                                                                                          &BASIC_CONSTRAINTS_free};
+        if (!constraints)
+            return {};
+        constraints->ca = 0xFF;
+        if (X509_add1_ext_i2d(certificate.get(), NID_basic_constraints, constraints.get(), 1, 0) != 1)
+            return {};
+    }
+    if (X509_sign(certificate.get(), issuer_key, EVP_sha256()) <= 0)
+        return {};
+    return certificate;
+}
+
+// CRL of @p issuer, valid from @p this_update to @p next_update, that lists @p revoked. A null @p revoked gives an
+// empty CRL.
+X509CrlPtr MakeRevokingCrl(X509* issuer,
+                           EVP_PKEY* issuer_key,
+                           std::int64_t this_update,
+                           std::int64_t next_update,
+                           X509* revoked)
+{
+    X509CrlPtr crl{X509_CRL_new()};
+    if (!crl)
+        return {};
+    X509_CRL_set_version(crl.get(), 1);  // 1 = CRL v2 in OpenSSL's enum
+    X509_CRL_set_issuer_name(crl.get(), X509_get_subject_name(issuer));
+
+    Asn1TimePtr last{ASN1_TIME_set(nullptr, static_cast<time_t>(this_update))};
+    Asn1TimePtr next{ASN1_TIME_set(nullptr, static_cast<time_t>(next_update))};
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    X509_CRL_set1_lastUpdate(crl.get(), last.get());
+    X509_CRL_set1_nextUpdate(crl.get(), next.get());
+#else
+    X509_CRL_set_lastUpdate(crl.get(), last.get());
+    X509_CRL_set_nextUpdate(crl.get(), next.get());
+#endif
+
+    if (revoked != nullptr)
+    {
+        X509_REVOKED* entry = X509_REVOKED_new();
+        if (entry == nullptr)
+            return {};
+        if (X509_REVOKED_set_serialNumber(entry, X509_get_serialNumber(revoked)) != 1 ||
+            X509_REVOKED_set_revocationDate(entry, last.get()) != 1 || X509_CRL_add0_revoked(crl.get(), entry) != 1)
+        {
+            X509_REVOKED_free(entry);
+            return {};
+        }
+        X509_CRL_sort(crl.get());
+    }
+    if (X509_CRL_sign(crl.get(), issuer_key, EVP_sha256()) <= 0)
+        return {};
+    return crl;
+}
+
+std::vector<std::uint8_t> CertificateToDer(X509* certificate)
+{
+    unsigned char* buffer = nullptr;
+    const int length = i2d_X509(certificate, &buffer);
+    if (length <= 0)
+        return {};
+    std::vector<std::uint8_t> der(buffer, buffer + length);
+    OPENSSL_free(buffer);
+    return der;
+}
+
+std::vector<std::uint8_t> CrlToDer(X509_CRL* crl)
+{
+    unsigned char* buffer = nullptr;
+    const int length = i2d_X509_CRL(crl, &buffer);
+    if (length <= 0)
+        return {};
+    std::vector<std::uint8_t> der(buffer, buffer + length);
+    OPENSSL_free(buffer);
+    return der;
+}
+
+std::shared_ptr<CertObject> ParseDer(OpenSslCertParser& parser, X509* certificate)
+{
+    const auto der = CertificateToDer(certificate);
+    const auto result = parser.ParseCertificate(der.data(), der.size(), FormatType::kDer);
+    if (!result.has_value())
+        return nullptr;
+    return *result;
+}
+
+// Root, intermediate and leaf, each with its own key. The intermediate and the leaf are revocable by the root and
+// intermediate CRLs that a test builds.
+struct GeneratedChain
+{
+    EvpPkeyPtr root_key;
+    EvpPkeyPtr intermediate_key;
+    EvpPkeyPtr leaf_key;
+    X509Ptr root;
+    X509Ptr intermediate;
+    X509Ptr leaf;
+};
+
+GeneratedChain MakeChain()
+{
+    GeneratedChain chain;
+    chain.root_key = GenerateRsaKey();
+    chain.intermediate_key = GenerateRsaKey();
+    chain.leaf_key = GenerateRsaKey();
+    if (!chain.root_key || !chain.intermediate_key || !chain.leaf_key)
+        return chain;
+    chain.root =
+        MakeCertificate("Generated Root CA", 1L, chain.root_key.get(), nullptr, chain.root_key.get(), /*is_ca=*/true);
+    if (!chain.root)
+        return chain;
+    chain.intermediate = MakeCertificate(
+        "Generated Intermediate CA", 2L, chain.intermediate_key.get(), chain.root.get(), chain.root_key.get(), true);
+    if (!chain.intermediate)
+        return chain;
+    chain.leaf = MakeCertificate(
+        "Generated Leaf", 3L, chain.leaf_key.get(), chain.intermediate.get(), chain.intermediate_key.get(), false);
+    return chain;
+}
+
+// Request for the generated leaf, with the intermediate as an untrusted certificate and the root as the anchor.
+PathValidationRequest ChainRequest(OpenSslCertParser& parser, const GeneratedChain& chain)
+{
+    PathValidationRequest request;
+    request.leaf = ParseDer(parser, chain.leaf.get());
+    request.untrusted = {ParseDer(parser, chain.intermediate.get())};
+    request.trust_anchors = {ParseDer(parser, chain.root.get())};
+    request.verification_time_epoch_s = kChainTime;
+    request.revocation_check = RevocationCheckPolicy::kCrlOnly;
     return request;
 }
 
@@ -265,6 +480,76 @@ TEST(OpenSslCertPathValidatorTest, RevocationIsNotClearedUnderBestEffort)
 
     ASSERT_TRUE(outcome.has_value());
     EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
+}
+
+TEST(OpenSslCertPathValidatorTest, FreshRevocationIsNotOverriddenByAStaleEntryElsewhere)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revoked");
+    RecordProperty("Description",
+                   "A leaf revoked by a fresh CRL of its issuer is reported as kRevoked under fail-closed and "
+                   "best-effort coverage, although an expired CRL of the root lists the intermediate.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+
+    const auto fresh_leaf_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                                chain.intermediate_key.get(),
+                                                kChainTime - kOneDay,
+                                                kChainTime + kOneDay,
+                                                chain.leaf.get());
+    const auto expired_intermediate_crl = MakeRevokingCrl(chain.root.get(),
+                                                          chain.root_key.get(),
+                                                          kChainTime - 10 * kOneDay,
+                                                          kChainTime - kOneDay,
+                                                          chain.intermediate.get());
+    ASSERT_NE(fresh_leaf_crl.get(), nullptr);
+    ASSERT_NE(expired_intermediate_crl.get(), nullptr);
+
+    for (const auto coverage : {RevocationCoveragePolicy::kFailClosed, RevocationCoveragePolicy::kBestEffort})
+    {
+        PathValidationRequest request = ChainRequest(parser, chain);
+        request.revocation_coverage = coverage;
+        request.crls = {MakeDerCrl(CrlToDer(fresh_leaf_crl.get())),
+                        MakeDerCrl(CrlToDer(expired_intermediate_crl.get()))};
+
+        OpenSslCertPathValidator validator;
+        const auto outcome = validator.Validate(request);
+
+        ASSERT_TRUE(outcome.has_value());
+        EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
+    }
+}
+
+// A revocation that only an expired CRL reports is indeterminate. Under best-effort the expiry is tolerated, so
+// OpenSSL reports the revocation, and the validator reports it as unavailable.
+TEST(OpenSslCertPathValidatorTest, RevocationFromAStaleCrlIsUnavailable)
+{
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+
+    const auto expired_leaf_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                                  chain.intermediate_key.get(),
+                                                  kChainTime - 10 * kOneDay,
+                                                  kChainTime - kOneDay,
+                                                  chain.leaf.get());
+    const auto fresh_root_crl =
+        MakeRevokingCrl(chain.root.get(), chain.root_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(expired_leaf_crl.get(), nullptr);
+    ASSERT_NE(fresh_root_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_coverage = RevocationCoveragePolicy::kBestEffort;
+    request.crls = {MakeDerCrl(CrlToDer(expired_leaf_crl.get())), MakeDerCrl(CrlToDer(fresh_root_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kRevocationStatusUnavailable);
 }
 
 // The last DER byte lies in the CRL signature. The CRL still parses, but its signature no longer verifies, so

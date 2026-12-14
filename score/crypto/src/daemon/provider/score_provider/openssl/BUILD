@@ -199,6 +199,7 @@ cc_test(
         "//score/crypto/types:certificate_types",
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
         "//score/crypto/src/daemon/common",
+        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
     ],
 )

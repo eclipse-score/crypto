@@ -287,13 +287,22 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
         verdict = mapped.value();
     }
 
-    // A stale CRL listing a certificate is indeterminate; it makes a revoked or valid result unavailable.
-    const bool revocation_outcome_applies = verified == 1 || verify_error == X509_V_ERR_CERT_REVOKED;
-    if (revocation_outcome_applies &&
-        openssl_detail::HasStaleRevocationEntry(selected_crls, X509_STORE_CTX_get0_chain(ctx.get()), verification_time))
+    // A listing in a stale CRL is indeterminate. A revocation is judged by the CRL that produced it alone, so a stale
+    // entry for another certificate does not override a revocation from fresh evidence. A valid path becomes
+    // unavailable when a stale CRL lists any of its certificates.
+    bool indeterminate = false;
+    if (verify_error == X509_V_ERR_CERT_REVOKED)
     {
-        verdict = CertVerifyResult::kRevocationStatusUnavailable;
+        indeterminate =
+            openssl_detail::IsRevocationIndeterminate(selected_crls, coverage_state.revoking_crl, verification_time);
     }
+    else if (verified == 1)
+    {
+        indeterminate = openssl_detail::HasStaleRevocationEntry(
+            selected_crls, X509_STORE_CTX_get0_chain(ctx.get()), verification_time);
+    }
+    if (indeterminate)
+        verdict = CertVerifyResult::kRevocationStatusUnavailable;
 
     // Verdicts that a missing issuer or anchor can cause are withheld; definite verdicts are reported as-is.
     const bool input_dependent = verdict == CertVerifyResult::kChainIncomplete ||
