@@ -15,6 +15,7 @@
 
 #include "score/crypto/src/common/types.hpp"
 #include "score/crypto/src/daemon/common/daemon_error.hpp"
+#include "score/crypto/src/daemon/common/secure_memory.hpp"
 #include "score/crypto/src/daemon/data_plane/src/base_shm_factory.hpp"
 #include "score/crypto/src/daemon/provider/pkcs11/key_management/pkcs11_key_factory.hpp"
 #include "score/crypto/src/daemon/provider/pkcs11/key_management/pkcs11_key_slot_handler.hpp"
@@ -24,6 +25,7 @@
 #include "score/mw/log/logging.h"
 
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 namespace score::crypto::daemon::provider::pkcs11
@@ -33,7 +35,7 @@ namespace score::crypto::daemon::provider::pkcs11
 // Construction
 // ============================================================================
 
-Pkcs11Provider::Pkcs11Provider(Pkcs11ProviderConfig config)
+Pkcs11Provider::Pkcs11Provider(Pkcs11ProviderConfig&& config)
     : m_config{std::move(config)},
       m_initialized{false},
       m_module{nullptr},
@@ -44,9 +46,10 @@ Pkcs11Provider::Pkcs11Provider(Pkcs11ProviderConfig config)
       m_authGuard{m_config.userPin},
       m_handlerFactory{nullptr}
 {
+    common::SecureZeroizeAndClear(config.userPin);
 }
 
-Pkcs11Provider::Pkcs11Provider(Pkcs11ProviderConfig config, std::shared_ptr<Pkcs11Module> sharedModule)
+Pkcs11Provider::Pkcs11Provider(Pkcs11ProviderConfig&& config, std::shared_ptr<Pkcs11Module> sharedModule)
     : m_config{std::move(config)},
       m_initialized{false},
       m_module{std::move(sharedModule)},
@@ -57,6 +60,7 @@ Pkcs11Provider::Pkcs11Provider(Pkcs11ProviderConfig config, std::shared_ptr<Pkcs
       m_authGuard{m_config.userPin},
       m_handlerFactory{nullptr}
 {
+    common::SecureZeroizeAndClear(config.userPin);
 }
 
 Pkcs11Provider::~Pkcs11Provider()

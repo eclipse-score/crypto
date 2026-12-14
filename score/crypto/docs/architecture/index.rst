@@ -134,15 +134,17 @@ through two complementary abstractions:
    .. code-block:: cpp
 
         Pkcs11ProviderFactoryConfig factory_config{
-           config.GetPkcs11Config().GetConfig()};
+           config.GetPkcs11Config().TakeConfig()};
         auto factory = std::make_unique<Pkcs11ProviderFactory>(
            std::move(factory_config));
-      auto result = factory->CreateAndRegister(manager);
+        auto result = factory->CreateAndRegister(manager);
 
    ``CreateAndRegister`` creates a single shared ``Pkcs11Module`` (so
    ``C_Initialize`` is invoked exactly once regardless of token count),
-   then constructs and registers one ``Pkcs11Provider`` per entry as
-   ``CryptoProviderType::HARDWARE``.
+   then constructs and registers one ``Pkcs11Provider`` per entry using the
+   configured provider type (``HARDWARE``, ``SOFTWARE``, or ``SPECIALIZED``).
+   Registration failures are reported per provider while registration of the
+   remaining entries continues.
 
    The factory performs the ``Pkcs11TokenEntry`` to
    ``Pkcs11ProviderConfig`` conversion internally (filling labels, PIN, and

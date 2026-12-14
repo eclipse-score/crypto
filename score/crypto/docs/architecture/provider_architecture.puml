@@ -29,6 +29,17 @@ package "Configuration (config/)" <<Rectangle>> #FFF8DC {
         +GetProviderRoutingPolicy() : ProviderRoutingPolicy&
         +GetScoreProviderConfig() : ScoreProviderConfig&
         +GetPkcs11Config() : Pkcs11Config&
+        +GetBackendConfigCatalog() : const BackendConfigCatalog&
+    }
+
+    class BackendConfigCatalog {
+        +FindConfigPath(backend_id) : optional<string_view>
+        +GetReferences() : const vector<BackendConfigReference>&
+    }
+
+    class BackendConfigReference <<struct>> {
+        +backendId : string
+        +configPath : string
     }
 
     class ProviderConstructionPolicy {
@@ -50,10 +61,13 @@ package "Configuration (config/)" <<Rectangle>> #FFF8DC {
     }
 
     class Pkcs11Config {
-        +AddTokenEntry(entry)
+        +ParseConfig(config_path) : Expected<monostate, DaemonErrorCode>
         +GetConfig() : const Pkcs11ProviderFactoryConfig&
+        +TakeConfig() : Pkcs11ProviderFactoryConfig
     }
 
+    Config *-- BackendConfigCatalog
+    BackendConfigCatalog *-- BackendConfigReference
     Config *-- ProviderConstructionPolicy
     Config *-- ProviderRoutingPolicy
     Config *-- ScoreProviderConfig
@@ -95,6 +109,8 @@ package "Provider Infrastructure (provider/)" <<Rectangle>> #F5F5F5 {
     ProviderManagerFactory ..> ProviderManager : creates and initializes
     ProviderConstructionPolicy ..> ProviderManagerFactory : filters and requires providers
     ProviderRoutingPolicy ..> ProviderManager : configures runtime selection
+    ProviderManagerFactory ..> BackendConfigCatalog : resolves backend config path
+    ProviderManagerFactory ..> Pkcs11Config : passes backend config path
 
     ' ====================================================================
     ' HANDLER SHARED INFRASTRUCTURE
@@ -254,8 +270,25 @@ package "Provider Infrastructure (provider/)" <<Rectangle>> #F5F5F5 {
         note bottom of Pkcs11ProviderFactory
           Each token entry produces
           one Pkcs11Provider instance.
+          The configured provider type is
+          applied during registration.
         end note
     }
+
+    package "PKCS#11 Backend Configuration (backend/pkcs11/)" <<Rectangle>> #E1F5FE {
+        class Pkcs11BackendConfig <<FlatBuffer>> {
+            +version_info : BufferVersion (P11C 0.1)
+            +tokens : vector<TokenEntry>
+        }
+
+        note bottom of Pkcs11BackendConfig
+          Pkcs11Config::ParseConfig verifies the
+          identifier, schema version, FlatBuffer,
+          and provider-specific semantics.
+        end note
+    }
+
+    Pkcs11Config ..> Pkcs11BackendConfig : verifies and parses
 
     ' shared ops used by both families
     OpenSslHashHandler ..> opsNote : includes

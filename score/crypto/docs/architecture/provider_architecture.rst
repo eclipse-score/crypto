@@ -114,21 +114,44 @@ owner and is resolved at a different point during build or daemon startup.
    binary. ``ProviderManagerFactory`` creates the corresponding backend factory
    for every configured family that is compiled in.
 
-2. Provider-specific parameters — config file / defaults
-   Each family parses its own parameters from the daemon configuration:
+2. Provider-specific parameters — backend-owned config file / defaults
+   The common Crypto configuration contains only a catalog of stable backend
+   identifiers and paths to backend-owned configuration files. Relative paths
+   are resolved against the directory containing the common configuration.
+   The common parser does not include or interpret backend schemas.
+
+   A compiled-in backend looks up its identifier and, when a path is present,
+   verifies and parses that file using its own schema. Consequently, disabled
+   backends do not add schema or parser dependencies to the daemon. Backend
+   configuration is loaded once during startup; live reload is not supported.
+
+   The PKCS#11 backend owns a FlatBuffers schema using the standard SCORE
+   ``BufferVersion`` envelope, identified by ``P11C`` and versioned as
+   major/minor ``0.1``. It requires at least one token entry, validates the
+   entries, and maps them to ``Pkcs11TokenEntry`` values. A supplied file is
+   authoritative; malformed or insecurely permissioned content causes daemon
+   startup to fail. When the common catalog has no ``pkcs11`` entry, no PKCS#11
+   provider is created.
+
+   The Score provider currently obtains its entries from the active backends
+   discovered at build time. A Score sub-backend that later needs custom
+   runtime parameters can add its own schema and consume another catalog entry
+   without changing the common schema.
+
+   The resulting provider-family configuration types are:
 
    - ``ScoreProviderConfig`` (``score_provider/score_provider_config.hpp``)
      holds one ``ScoreProviderEntry`` per score backend. An entry contains the
      provider name, the backend implementation tag (for example ``"openssl"``),
      and the provider type (``SOFTWARE``, ``HARDWARE``, ``SPECIALIZED``).
-     ``ScoreProviderConfig::ParseConfig(config)`` populates entries from the config
-     file; when no config is present it falls back to the active backends
-     discovered at compile time.
+     ``ScoreProviderConfig::ParseConfig(config)`` populates entries from the
+     active backends discovered at compile time.
 
    - ``Pkcs11Config`` (``pkcs11/pkcs11_token_config.hpp``) holds one
      ``Pkcs11TokenEntry`` per token. An entry contains the token label, model,
      user PIN, provider name, provider type, and session cleanup strategy.
-     ``Pkcs11Config::ParseConfig(config)`` reads these values from the daemon config.
+     ``Pkcs11Config::ParseConfig(config_path)`` reads these values from the
+     PKCS#11-owned file when one is referenced.
 
 3. Construction policy — ``ProviderConstructionPolicy``
    ``ProviderManagerFactory`` applies this policy before invoking backend
@@ -218,18 +241,24 @@ Configuration flow
 
    Config::ParseConfig()
         │
+        └── common backend catalog
+              backend identifier ──► normalized backend config path
+        │
+        ▼
    ProviderManagerFactory::Create(config)
         │
         ├── Validate ProviderConstructionPolicy and ProviderRoutingPolicy
         │
         ├── CreateScoreProviderFactory(config)
-        │      ScoreProviderConfig::ParseConfig(config)  ──► ScoreProviderEntry list
+        │      ScoreProviderConfig::ParseConfig(config)
+        │        └── active build-time backends ──► ScoreProviderEntry list
         │      filter entries with ProviderConstructionPolicy
         │      ScoreProviderFactory(ScoreProviderFactoryConfig)
         │      CreateAndRegister(manager) ──► ProviderId assigned once
         │
         ├── CreatePkcs11ProviderFactory(config)
-        │      Pkcs11Config::ParseConfig(config)         ──► Pkcs11TokenEntry list
+        │      catalog["pkcs11"] ──► Pkcs11Config::ParseConfig(path)
+        │        └── PKCS#11 schema validation ──► Pkcs11TokenEntry list
         │      filter entries with ProviderConstructionPolicy
         │      Pkcs11ProviderFactory(Pkcs11ProviderFactoryConfig)
         │      CreateAndRegister(manager) ──► ProviderId assigned once

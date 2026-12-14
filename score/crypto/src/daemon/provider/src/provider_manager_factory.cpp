@@ -22,12 +22,25 @@
 #include "score/crypto/src/daemon/provider/pkcs11/pkcs11_provider_factory.hpp"
 #endif
 
+#include <string_view>
+#include <utility>
+
 namespace score::crypto::daemon::provider
 {
 namespace
 {
 using ProviderFactoryCreationResult =
     score::crypto::Expected<std::unique_ptr<IProviderFactory>, common::DaemonErrorCode>;
+
+bool HasRegisteredBackendParser(const std::string_view backend_id) noexcept
+{
+#if SCORE_CRYPTO_PKCS11_BACKEND_ENABLED
+    return backend_id == pkcs11::kBackendConfigId;
+#else
+    static_cast<void>(backend_id);
+    return false;
+#endif
+}
 
 void CreateAndRegisterProviders(const std::string& factory_name,
                                 ProviderFactoryCreationResult& factory_result,
@@ -116,7 +129,6 @@ score::crypto::Expected<std::shared_ptr<ProviderManager>, common::DaemonErrorCod
         return score::crypto::make_unexpected(common::DaemonErrorCode::kInvalidArgument);
     }
 
-    // Create the provider manager instance
     auto provider_manager = std::make_shared<ProviderManager>(routing_policy);
 
     // Attempt each backend independently so one unavailable backend does not
@@ -124,8 +136,27 @@ score::crypto::Expected<std::shared_ptr<ProviderManager>, common::DaemonErrorCod
     auto score_factory = CreateScoreProviderFactory(config);
     CreateAndRegisterProviders("ScoreProviderFactory", score_factory, *provider_manager);
 
+    // A referenced PKCS#11 configuration is authoritative. Refuse to start if
+    // it cannot be parsed instead of silently continuing without the provider.
     auto pkcs11_factory = CreatePkcs11ProviderFactory(config);
+    if (!pkcs11_factory.has_value())
+    {
+        score::mw::log::LogError()
+            << "[ProviderManagerFactory] Explicit PKCS#11 backend configuration is invalid; refusing to start";
+        provider_manager->Shutdown();
+        return score::crypto::make_unexpected(pkcs11_factory.error());
+    }
     CreateAndRegisterProviders("Pkcs11ProviderFactory", pkcs11_factory, *provider_manager);
+
+    for (const auto& reference : config.GetBackendConfigCatalog().GetReferences())
+    {
+        if (!HasRegisteredBackendParser(reference.backendId))
+        {
+            score::mw::log::LogWarn() << "[ProviderManagerFactory] No backend parser registered for configuration "
+                                         "reference: "
+                                      << reference.backendId;
+        }
+    }
 
     return FinalizeProviderManager(std::move(provider_manager), construction_policy);
 }
@@ -169,22 +200,25 @@ score::crypto::Expected<std::unique_ptr<IProviderFactory>, common::DaemonErrorCo
 ProviderManagerFactory::CreatePkcs11ProviderFactory(config::Config& config)
 {
 #if SCORE_CRYPTO_PKCS11_BACKEND_ENABLED
-    // Parse PKCS#11 configuration
     auto& pkcs11_config = config.GetPkcs11Config();
-    auto parse_result = pkcs11_config.ParseConfig(config);
+    auto parse_result =
+        pkcs11_config.ParseConfig(config.GetBackendConfigCatalog().FindConfigPath(pkcs11::kBackendConfigId));
     if (!parse_result.has_value())
     {
         return score::crypto::make_unexpected(parse_result.error());
     }
 
+    auto parsed_config = pkcs11_config.TakeConfig();
     pkcs11::Pkcs11ProviderFactoryConfig filtered_config;
-    for (const auto& entry : pkcs11_config.GetConfig().tokens)
+    filtered_config.tokens.reserve(parsed_config.tokens.size());
+    for (auto& entry : parsed_config.tokens)
     {
         if (config.GetProviderConstructionPolicy().IsProviderAllowed(entry.providerName))
         {
-            filtered_config.tokens.push_back(entry);
+            filtered_config.tokens.push_back(std::move(entry));
         }
     }
+    pkcs11::SecureClearPins(parsed_config);
     if (filtered_config.tokens.empty())
     {
         return std::unique_ptr<IProviderFactory>{};
@@ -192,8 +226,7 @@ ProviderManagerFactory::CreatePkcs11ProviderFactory(config::Config& config)
 
     return std::make_unique<pkcs11::Pkcs11ProviderFactory>(std::move(filtered_config));
 #else
-    // PKCS#11 backend not enabled in build
-    (void)config;  // Suppress unused parameter warning
+    (void)config;
     return std::unique_ptr<IProviderFactory>{};
 #endif
 }
