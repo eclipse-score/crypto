@@ -21,20 +21,21 @@ docs(
         {
             "bundle": "//score/crypto/docs:docs",
             "mount_at": "crypto/components/crypto",
-            "attach_to": "docs/components/index",
+            "attach_to": "components/index",
         },
         {
             "bundle": "//score/cryptoki/docs:docs",
             "mount_at": "crypto/components/cryptoki",
-            "attach_to": "docs/components/index",
+            "attach_to": "components/index",
         },
         {
             "bundle": "//score/pqc_provider/docs:docs",
             "mount_at": "crypto/components/pqc_provider",
-            "attach_to": "docs/components/index",
+            "attach_to": "components/index",
         },
     ],
-    source_dir = ".",
+    project = "Crypto Project",
+    project_url = "https://eclipse-score.github.io/crypto",
     external_needs = [
         "@score_process_description//:needs_json",
         "@score_platform//:needs_json",

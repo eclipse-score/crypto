@@ -64,7 +64,7 @@ class MediatorContextCreationTest : public ::testing::Test
     void SetUp() override
     {
         m_data_manager = std::make_shared<RecordingDataManager>();
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
         m_software = Register("SW", CryptoProviderType::SOFTWARE);
         m_hardware = Register("HW", CryptoProviderType::HARDWARE);
         m_provider_manager->Initialize();

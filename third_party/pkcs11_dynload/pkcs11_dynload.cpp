@@ -13,10 +13,10 @@
 
 #include "score/mw/log/logging.h"
 
+#include <dlfcn.h>
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include <dlfcn.h>
 
 #include <pkcs11.h>
 #include <pkcs11_lib_path.h>
@@ -41,20 +41,28 @@
 /// initialization. All callers obtain the same function list and return
 /// code via C_GetFunctionList(), matching the PKCS#11 API contract.
 
-namespace {
+namespace
+{
 
-struct Pkcs11Dynload {
-public:
+struct Pkcs11Dynload
+{
+  public:
     Pkcs11Dynload();
     ~Pkcs11Dynload();
     Pkcs11Dynload(const Pkcs11Dynload&) = delete;
     Pkcs11Dynload& operator=(const Pkcs11Dynload&) = delete;
     Pkcs11Dynload(Pkcs11Dynload&&) = delete;
     Pkcs11Dynload& operator=(Pkcs11Dynload&&) = delete;
-    CK_FUNCTION_LIST* GetFunctionList() const { return moduleGetFunctionList; }
-    CK_RV GetRv() const { return rv; }
+    CK_FUNCTION_LIST* GetFunctionList() const
+    {
+        return moduleGetFunctionList;
+    }
+    CK_RV GetRv() const
+    {
+        return rv;
+    }
 
-private:
+  private:
     /// @brief Resolve PKCS#11 module path
     ///
     /// The module path is generated at build time via `pkcs11_lib_path.h`,
@@ -77,38 +85,42 @@ Pkcs11Dynload::Pkcs11Dynload()
 #ifdef ALLOW_PKCS11_LIB_OVERRIDE
     // must be used for testing and debug purposes only
     const char* env = std::getenv("PKCS11_LIB_OVERRIDE");
-    if (env && std::strlen(env)) libPath=env;
+    if (env && std::strlen(env))
+        libPath = env;
 #endif
 
     score::mw::log::LogInfo() << "Loading pkcs11 module " << libPath;
 
-    pkcs11Handle = dlopen(libPath.c_str(), RTLD_NOW|RTLD_LOCAL);
-    if (pkcs11Handle == nullptr) {
+    pkcs11Handle = dlopen(libPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (pkcs11Handle == nullptr)
+    {
         score::mw::log::LogError() << "Could not open PKCS#11 module " << libPath << " - " << std::string(dlerror());
         rv = CKR_LIBRARY_LOAD_FAILED;
-	return;
+        return;
     }
 
     using GetFunctionListFn = CK_RV (*)(CK_FUNCTION_LIST_PTR_PTR);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     auto C_GetFunctionList = reinterpret_cast<GetFunctionListFn>(dlsym(pkcs11Handle, "C_GetFunctionList"));
-    if (C_GetFunctionList == nullptr) {
-         score::mw::log::LogError() << "PKCS#11 module does not export function list";
-         rv = CKR_FUNCTION_NOT_SUPPORTED;
-         // Do not dlclose(): module may have initialized global state during dlopen().
-         return;
+    if (C_GetFunctionList == nullptr)
+    {
+        score::mw::log::LogError() << "PKCS#11 module does not export function list";
+        rv = CKR_FUNCTION_NOT_SUPPORTED;
+        // Do not dlclose(): module may have initialized global state during dlopen().
+        return;
     }
 
     rv = C_GetFunctionList(&moduleGetFunctionList);
-    if (rv != CKR_OK) {
-         score::mw::log::LogError() << "PKCS#11 module does not export function list";
-         moduleGetFunctionList = nullptr;
-         // Do not dlclose(): module may have initialized global state during dlopen().
-         return;
+    if (rv != CKR_OK)
+    {
+        score::mw::log::LogError() << "PKCS#11 module does not export function list";
+        moduleGetFunctionList = nullptr;
+        // Do not dlclose(): module may have initialized global state during dlopen().
+        return;
     }
 }
 
-} // anonymous namespace
+}  // anonymous namespace
 
 Pkcs11Dynload::~Pkcs11Dynload()
 {
@@ -129,11 +141,12 @@ Pkcs11Dynload::~Pkcs11Dynload()
 /// dynamically loaded PKCS#11 module.
 
 // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name)
-CK_RV C_GetFunctionList(CK_FUNCTION_LIST **functionList)
+CK_RV C_GetFunctionList(CK_FUNCTION_LIST** functionList)
 {
     // Thread-safe by C++11: local static initialization is guaranteed to be atomic and executed only once.
     static Pkcs11Dynload pkcs11Lib;
-    if (functionList == nullptr) {
+    if (functionList == nullptr)
+    {
         return CKR_ARGUMENTS_BAD;
     }
     *functionList = pkcs11Lib.GetFunctionList();

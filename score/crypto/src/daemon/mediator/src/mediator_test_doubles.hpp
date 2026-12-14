@@ -31,7 +31,7 @@
 ///
 /// Typical wiring:
 /// @code
-///   auto manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+///   auto manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
 ///   auto software = std::make_shared<StubProvider>("SW", common::ProviderCapability::kCrypto);
 ///   manager->RegisterProvider("SW", software, common::CryptoProviderType::SOFTWARE);
 ///   manager->Initialize();  // assigns provider ids; register all providers first

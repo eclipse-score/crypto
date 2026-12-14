@@ -76,7 +76,7 @@ Requirements Linked to Component Architecture
    chklst_arc_inspection
    design_decisions
    data_plane_architecture
-   ../../../../score/crypto/src/ipc/docs/index
+   ../ipc/index
 
 
 Static Architecture

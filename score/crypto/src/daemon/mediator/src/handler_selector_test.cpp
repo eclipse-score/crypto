@@ -46,7 +46,7 @@ class HandlerSelectorTest : public ::testing::Test
     void SetUp() override
     {
         m_context_factories = std::make_shared<common::ContextFactoryRegistry>();
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
     }
 
     // Builds the selector after the test has registered its factories and providers.

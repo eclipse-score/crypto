@@ -42,7 +42,7 @@ class ProviderArbiterTest : public ::testing::Test
     void SetUp() override
     {
         // Keep provider lookup real; only the providers and their handler factories are stubs.
-        m_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
     }
 
     std::shared_ptr<StubProvider> Register(const std::string& name,
