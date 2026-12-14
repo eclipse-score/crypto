@@ -682,18 +682,26 @@ when the daemon creates the mediator. Provider info reads the manager’s
 registration metadata. The two capability queries share one
 <code class="docutils literal notranslate"><span class="pre">ProviderCapabilitySnapshot</span></code>: the initialized providers and, per catalog
 row, the operations they accept. The snapshot is taken on the first capability query,
-after the daemon has initialized its providers at startup. Each later query
-only compares the set of initialized providers with the snapshot’s, a
-read-only check that never initializes a provider; the snapshot is rebuilt
-when the set has changed, for example after a hardware provider that failed
-at startup came up on a later context creation. Otherwise queries are
-answered from the snapshot, so a client cannot make the daemon retry a
-failed provider or query a token’s mechanisms per request after a successful build.
-Unsupported mechanisms are reported as unsupported, but a backend error
-such as PKCS#11 <code class="docutils literal notranslate"><span class="pre">CKR_DEVICE_ERROR</span></code> is logged and returned to the caller.
-The failed build is not published or cached; a subsequent query retries it,
-even if the initialized-provider set did not change. The mediator
-only dispatches the operation codes.</p>
+after the daemon has initialized its providers at startup. Successful and
+confirmed-unsupported probes are cached per provider, catalog algorithm and
+operation. A backend error such as PKCS#11 <code class="docutils literal notranslate"><span class="pre">CKR_DEVICE_ERROR</span></code> is logged;
+only failed probes are retried on subsequent queries. Healthy-provider
+results remain cached, including when another provider initializes later.
+Checking the initialized-provider set never initializes a provider.</p>
+<p>Capability replies report the union of confirmed support, so a failed probe
+does not invalidate an operation confirmed by another provider. An algorithm
+query succeeds only when every reportable operation is determined: either at
+least one provider confirms support or all eligible probes confirm non-support.
+If a failed probe could add an operation not confirmed elsewhere, that algorithm
+query returns a backend error rather than a partial operation list. Failures
+for unrelated algorithms do not block it. During backend failures, the system
+listing may be a subset of confirmed support; omission from that listing is
+not proof of non-support. An unknown catalog
+name still returns no operations. A system query with unresolved probes and
+no confirmed operations also returns an error rather than an empty listing.
+Once every probe succeeds, queries use the cache without querying token
+mechanisms again. No public API or wire parameters change.
+The mediator only dispatches the operation codes.</p>
 <p>A single IPC reply is limited to about 2 KiB, which the full system listing
 can exceed. <code class="docutils literal notranslate"><span class="pre">SYSTEM_CAPABILITIES</span></code> is therefore paged: the request carries a
 cursor and a snapshot generation, the daemon fills each reply up to the
@@ -701,8 +709,9 @@ response budget (<code class="docutils literal notranslate"><span class="pre">kM
 next page and the generation of the snapshot it was cut from, and
 <code class="docutils literal notranslate"><span class="pre">QueryCapabilities()</span></code> requests pages until the daemon reports the last one.
 The caller still receives one <code class="docutils literal notranslate"><span class="pre">SystemCapabilities</span></code> value. A later page is
-only served from the snapshot of the first one; if the snapshot was rebuilt
-in between, the daemon refuses the page with <code class="docutils literal notranslate"><span class="pre">kInvalidOperation</span></code> and
+only served from a snapshot with the same reported providers and operations
+as the first one. Failed retries retain the generation; if a retry adds
+support or the provider set changes in between, the daemon refuses the page with <code class="docutils literal notranslate"><span class="pre">kInvalidOperation</span></code> and
 <code class="docutils literal notranslate"><span class="pre">QueryCapabilities()</span></code> starts the listing again, at most three times, so the
 pages are always consistent with each other.</p>
 </section>
