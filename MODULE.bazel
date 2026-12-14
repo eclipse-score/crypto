@@ -201,6 +201,11 @@ use_repo(
 # *******************************************************************************
 
 bazel_dep(name = "score_openssl", version = "0.2.2")
+git_override(
+    module_name = "score_openssl",
+    commit = "e8df541b319b4fc1a81006edff02ce7b1f6ae727",
+    remote = "https://github.com/etas-contrib/score_openssl.git",
+)
 
 # *******************************************************************************
 # SoftHSMv2
