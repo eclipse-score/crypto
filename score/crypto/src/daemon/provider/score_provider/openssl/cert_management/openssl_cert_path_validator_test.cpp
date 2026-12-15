@@ -772,6 +772,49 @@ TEST(OpenSslCertPathValidatorTest, StaleEntryInTheCrlOfAnotherIssuerKeyDoesNotAf
     }
 }
 
+TEST(OpenSslCertPathValidatorTest, CrlFreshAtTheVerificationTimeIsUsedOverALaterCrl)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_fail_closed, comp_req__crypto__cert_used_crls");
+    RecordProperty("Description",
+                   "Under fail-closed coverage, a CRL that is fresh at the requested verification time is applied "
+                   "although the same issuer has a later CRL issued after that time, and the path is reported as "
+                   "kValid.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+
+    const std::int64_t fresh_this_update = kChainTime - kOneDay;
+    const auto fresh_leaf_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), fresh_this_update, kChainTime + kOneDay, nullptr);
+    const auto later_leaf_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                                chain.intermediate_key.get(),
+                                                kChainTime + 2 * kOneDay,
+                                                kChainTime + 10 * kOneDay,
+                                                nullptr);
+    const auto root_crl = MakeRevokingCrl(
+        chain.root.get(), chain.root_key.get(), kChainTime - 2 * kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(fresh_leaf_crl.get(), nullptr);
+    ASSERT_NE(later_leaf_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(later_leaf_crl.get())),
+                    MakeDerCrl(CrlToDer(fresh_leaf_crl.get())),
+                    MakeDerCrl(CrlToDer(root_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    ASSERT_FALSE(outcome->selected_crl_metadata.empty());
+    EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, fresh_this_update);
+}
+
 TEST(OpenSslCertPathValidatorTest, ReportsNoCrlForChecksAfterVerificationStopped)
 {
     RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_used_crls");

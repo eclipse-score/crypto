@@ -22,6 +22,7 @@
 
 #include <openssl/x509.h>
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -46,19 +47,30 @@ struct ParsedCrl
 /// skipped. A CRL whose bytes carry no nextUpdate has no expiry bound and is skipped; supplied metadata is not
 /// required for this check.
 ///
-/// Per issuer, the CRL with the highest CRL number wins, and a numbered CRL beats an unnumbered one. The encoded
-/// numbers are compared, so numbers of any width are ordered by value and a CRL numbered 0 counts as numbered. Equal
-/// numbers, or two unnumbered CRLs, fall back to the latest thisUpdate, and a full tie keeps the earlier CRL. CRLs
+/// Per issuer, a CRL that is fresh at @p verification_time wins over one that is not, so a CRL issued after that time
+/// does not displace one that covers it. Among CRLs that are equally fresh, the CRL with the highest CRL number wins,
+/// and a numbered CRL beats an unnumbered one. The encoded numbers are compared, so numbers of any width are ordered
+/// by value and a CRL numbered 0 counts as numbered. Equal numbers, or two unnumbered CRLs, fall back to the latest
+/// thisUpdate, and a full tie keeps the earlier CRL. CRLs
 /// that fail to parse, that no candidate issuer signed, whose metadata does not match, that have no nextUpdate, or
 /// whose crlNumber cannot be decoded or occurs more than once are skipped, so they take no part in the per-issuer
 /// selection. The returned CRLs keep the order of @p crls.
 ///
 /// @param crls CRLs to consider; entries must not be null.
 /// @param issuer_candidates Certificates that may have issued the CRLs (leaf, untrusted, trust anchors).
+/// @param verification_time Verification time in seconds since the Unix epoch.
 /// @return The selected CRLs, or an error if an issuer fingerprint or CRL digest cannot be computed.
 [[nodiscard]] score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectCrlsPerIssuer(
     const std::vector<std::shared_ptr<const ::score::crypto::daemon::cert_management::CrlData>>& crls,
-    const std::vector<CertSptr>& issuer_candidates);
+    const std::vector<CertSptr>& issuer_candidates,
+    std::int64_t verification_time);
+
+/// @brief Tells whether a CRL is fresh at @p verification_time.
+///
+/// @param times Metadata of the CRL; its thisUpdate and nextUpdate are read.
+/// @param verification_time Verification time in seconds since the Unix epoch.
+/// @return True if both times are present and @p verification_time lies within thisUpdate to nextUpdate.
+[[nodiscard]] bool IsCrlFresh(const score::crypto::CrlMetadata& times, std::int64_t verification_time);
 
 /// @brief Returns the metadata of the selected CRLs that OpenSSL checked a certificate against.
 ///

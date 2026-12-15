@@ -92,6 +92,16 @@ bool Supersedes(const ParsedCrl& candidate, const ParsedCrl& incumbent)
     return candidate.metadata.this_update > incumbent.metadata.this_update;
 }
 
+// Whether @p candidate replaces @p incumbent as the CRL of their issuer at @p verification_time: a fresh CRL beats one
+// that is not, and CRLs that are equally fresh are ordered by Supersedes().
+bool Prefers(const ParsedCrl& candidate, const ParsedCrl& incumbent, std::int64_t verification_time)
+{
+    const bool candidate_fresh = IsCrlFresh(candidate.metadata, verification_time);
+    if (candidate_fresh != IsCrlFresh(incumbent.metadata, verification_time))
+        return candidate_fresh;
+    return Supersedes(candidate, incumbent);
+}
+
 // Keys the per-issuer selection by the issuer certificate fingerprint.
 std::string IssuerKey(const score::crypto::CrlMetadata& metadata)
 {
@@ -103,7 +113,8 @@ std::string IssuerKey(const score::crypto::CrlMetadata& metadata)
 
 score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectCrlsPerIssuer(
     const std::vector<std::shared_ptr<const ::score::crypto::daemon::cert_management::CrlData>>& crls,
-    const std::vector<CertSptr>& issuer_candidates)
+    const std::vector<CertSptr>& issuer_candidates,
+    std::int64_t verification_time)
 {
     std::vector<ParsedCrl> candidates;
     for (const auto& crl_data : crls)
@@ -175,7 +186,7 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
             winner_by_issuer.emplace(key, i);
             continue;
         }
-        if (Supersedes(candidates[i], candidates[current->second]))
+        if (Prefers(candidates[i], candidates[current->second], verification_time))
             current->second = i;
     }
 
@@ -187,6 +198,12 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
             selected_crls.push_back(std::move(candidates[i]));
     }
     return selected_crls;
+}
+
+bool IsCrlFresh(const score::crypto::CrlMetadata& times, std::int64_t verification_time)
+{
+    return times.this_update != 0 && times.this_update <= verification_time && times.next_update != 0 &&
+           times.next_update >= verification_time;
 }
 
 std::vector<score::crypto::CrlMetadata> AppliedCrlMetadata(const std::vector<ParsedCrl>& selected,

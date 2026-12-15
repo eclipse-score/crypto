@@ -128,13 +128,15 @@ UniqueStackX509 BuildUntrustedStack(const std::vector<CertSptr>& untrusted, std:
     return stack;
 }
 
-// Adds the selected CRLs to the store and enables CRL checking; returns only the CRLs the store accepted.
+// Adds the CRLs selected for @p verification_time to the store and enables CRL checking; returns only the CRLs the
+// store accepted.
 score::crypto::Expected<std::vector<ParsedCrl>, Error> ConfigureCrlChecks(
     const PathValidationRequest& request,
     const std::vector<CertSptr>& issuer_candidates,
+    std::int64_t verification_time,
     X509_STORE* store)
 {
-    auto selected = openssl_detail::SelectCrlsPerIssuer(request.crls, issuer_candidates);
+    auto selected = openssl_detail::SelectCrlsPerIssuer(request.crls, issuer_candidates, verification_time);
     if (!selected.has_value())
         return score::crypto::make_unexpected(selected.error());
 
@@ -237,6 +239,11 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
         return score::crypto::make_unexpected(Error::kInternalError);
     }
 
+    // The verification time is fixed once so CRL selection, OpenSSL and the freshness check of a revoking CRL judge
+    // the same instant.
+    const auto verification_time =
+        request.verification_time_epoch_s.value_or(static_cast<std::int64_t>(std::time(nullptr)));
+
     // The revocation policy is applied to the store before the verification context is initialized.
     std::vector<ParsedCrl> selected_crls;
     switch (request.revocation_check)
@@ -245,7 +252,7 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
             break;
         case RevocationCheck::kCrlOnly:
         {
-            auto configured = ConfigureCrlChecks(request, issuer_candidates, store.get());
+            auto configured = ConfigureCrlChecks(request, issuer_candidates, verification_time, store.get());
             if (!configured.has_value())
                 return score::crypto::make_unexpected(configured.error());
             selected_crls = std::move(configured.value());
@@ -272,10 +279,7 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
         return score::crypto::make_unexpected(Error::kInternalError);
     }
 
-    // The verification time is fixed once so OpenSSL and the stale-CRL check judge the same instant. The override
-    // applies to this context only, so concurrent validations do not share it.
-    const auto verification_time =
-        request.verification_time_epoch_s.value_or(static_cast<std::int64_t>(std::time(nullptr)));
+    // The time override applies to this context only, so concurrent validations do not share it.
     X509_STORE_CTX_set_time(ctx.get(), 0U, static_cast<time_t>(verification_time));
     if (request.revocation_check == RevocationCheck::kCrlOnly)
     {

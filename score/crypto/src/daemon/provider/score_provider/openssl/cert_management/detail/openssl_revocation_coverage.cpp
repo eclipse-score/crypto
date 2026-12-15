@@ -41,13 +41,6 @@ bool IsUnavailableCrlError(int x509_err)
     }
 }
 
-// A CRL is fresh when the verification time lies within its thisUpdate/nextUpdate window and both times are present.
-bool IsFresh(const score::crypto::CrlMetadata& times, std::int64_t verification_time)
-{
-    return times.this_update != 0 && times.this_update <= verification_time && times.next_update != 0 &&
-           times.next_update >= verification_time;
-}
-
 }  // namespace
 
 int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx)
@@ -99,7 +92,7 @@ bool IsRevocationIndeterminate(const std::vector<ParsedCrl>& selected,
     for (const auto& candidate : selected)
     {
         if (candidate.value.get() == revoking_crl)
-            return !IsFresh(candidate.metadata, verification_time);
+            return !IsCrlFresh(candidate.metadata, verification_time);
     }
     return true;
 }

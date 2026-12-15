@@ -80,6 +80,8 @@ using Asn1TimePtr = std::unique_ptr<ASN1_TIME, Asn1TimeDeleter>;
 
 constexpr std::int64_t kBaseTime{1700000000};
 constexpr std::int64_t kOneDay{86400};
+// Within the validity of every CRL issued between kBaseTime and kBaseTime + 1000, as each is valid for one day.
+constexpr std::int64_t kSelectionTime{kBaseTime + 2000};
 
 EvpPkeyPtr GenerateRsaKey()
 {
@@ -287,7 +289,7 @@ class OpenSslCrlSelectionTest : public ::testing::Test
 
 TEST_F(OpenSslCrlSelectionTest, EmptyInputGivesEmptySelection)
 {
-    const auto selected = SelectCrlsPerIssuer({}, candidates_);
+    const auto selected = SelectCrlsPerIssuer({}, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     EXPECT_TRUE(selected->empty());
@@ -299,7 +301,7 @@ TEST_F(OpenSslCrlSelectionTest, HigherCrlNumberWinsOverNewerThisUpdate)
     const auto older_but_higher = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 2L);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(newer_but_lower.get()), MakeDerCrlData(older_but_higher.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -313,7 +315,7 @@ TEST_F(OpenSslCrlSelectionTest, NumberedCrlBeatsUnnumberedCrl)
     const auto numbered = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(unnumbered.get()), MakeDerCrlData(numbered.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -326,7 +328,7 @@ TEST_F(OpenSslCrlSelectionTest, EqualCrlNumberLatestThisUpdateWins)
     const auto later = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime + 60, 7L);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(earlier.get()), MakeDerCrlData(later.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -342,7 +344,7 @@ TEST_F(OpenSslCrlSelectionTest, OversizedCrlNumberWinsOverSmallerNumber)
     ASSERT_NE(oversized.get(), nullptr);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(small.get()), MakeDerCrlData(oversized.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -358,11 +360,40 @@ TEST_F(OpenSslCrlSelectionTest, OversizedCrlNumbersAreOrderedByValue)
     ASSERT_NE(smaller.get(), nullptr);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(smaller.get()), MakeDerCrlData(larger.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
     EXPECT_EQ((*selected)[0].metadata.this_update, kBaseTime);
+}
+
+// A CRL issued after the verification time does not displace one that is fresh at that time, although its number is
+// higher.
+TEST_F(OpenSslCrlSelectionTest, FreshCrlWinsOverCrlIssuedAfterTheVerificationTime)
+{
+    const auto fresh = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L);
+    const auto later = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime + 2 * kOneDay, 2L);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(later.get()), MakeDerCrlData(fresh.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 1U);
+    EXPECT_EQ((*selected)[0].metadata.crl_number, 1U);
+}
+
+// When no CRL of an issuer is fresh at the verification time, the highest number is kept.
+TEST_F(OpenSslCrlSelectionTest, HighestCrlNumberWinsWhenNoCrlIsFresh)
+{
+    const auto lower = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime + 1000, 1L);
+    const auto higher = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 2L);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(lower.get()), MakeDerCrlData(higher.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kBaseTime + 10 * kOneDay);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 1U);
+    EXPECT_EQ((*selected)[0].metadata.crl_number, 2U);
 }
 
 // A CRL numbered 0 is numbered, so it beats an unnumbered CRL whose thisUpdate is newer.
@@ -372,7 +403,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlNumberedZeroBeatsUnnumberedCrl)
     const auto unnumbered = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime + 1000, std::nullopt);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(unnumbered.get()), MakeDerCrlData(zero.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -385,7 +416,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlWithUndecodableNumberIsSkipped)
     const auto malformed = MakeCrlWithUndecodableNumber(ca_cert_.get(), ca_key_.get(), kBaseTime);
     ASSERT_NE(malformed.get(), nullptr);
 
-    const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(malformed.get())}, candidates_);
+    const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(malformed.get())}, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     EXPECT_TRUE(selected->empty());
@@ -398,7 +429,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlNotSignedByCandidateIsSkipped)
     const auto valid = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(forged.get()), MakeDerCrlData(valid.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -411,7 +442,7 @@ TEST_F(OpenSslCrlSelectionTest, UnparseableCrlIsSkipped)
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(std::vector<uint8_t>{0x30, 0x03, 0x01, 0x01, 0x00}),
                                         MakeDerCrlData(valid.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -423,7 +454,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlWithoutNextUpdateIsSkipped)
 {
     const auto unbounded = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L, /*with_next_update=*/false);
 
-    const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(unbounded.get())}, candidates_);
+    const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(unbounded.get())}, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     EXPECT_TRUE(selected->empty());
@@ -436,7 +467,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlWithoutNextUpdateDoesNotDisplaceUsableCrl)
     const auto bounded = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L);
     const std::vector<CrlDataSptr> crls{MakeDerCrlData(unbounded.get()), MakeDerCrlData(bounded.get())};
 
-    const auto selected = SelectCrlsPerIssuer(crls, candidates_);
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     ASSERT_EQ(selected->size(), 1U);
@@ -453,7 +484,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlWithMismatchedMetadataIsSkipped)
     data->format = score::crypto::FormatType::kDer;
     data->metadata = score::crypto::CrlMetadata{};
 
-    const auto selected = SelectCrlsPerIssuer({data}, candidates_);
+    const auto selected = SelectCrlsPerIssuer({data}, candidates_, kSelectionTime);
 
     ASSERT_TRUE(selected.has_value());
     EXPECT_TRUE(selected->empty());
@@ -464,7 +495,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlWithMatchingMetadataIsAccepted)
 {
     const auto valid = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L);
     const std::vector<uint8_t> der = CrlToDer(valid.get());
-    const auto first = SelectCrlsPerIssuer({MakeDerCrlData(der)}, candidates_);
+    const auto first = SelectCrlsPerIssuer({MakeDerCrlData(der)}, candidates_, kSelectionTime);
     ASSERT_TRUE(first.has_value());
     ASSERT_EQ(first->size(), 1U);
 
@@ -473,7 +504,7 @@ TEST_F(OpenSslCrlSelectionTest, CrlWithMatchingMetadataIsAccepted)
     data->format = score::crypto::FormatType::kDer;
     data->metadata = (*first)[0].metadata;
 
-    const auto second = SelectCrlsPerIssuer({data}, candidates_);
+    const auto second = SelectCrlsPerIssuer({data}, candidates_, kSelectionTime);
 
     ASSERT_TRUE(second.has_value());
     EXPECT_EQ(second->size(), 1U);
