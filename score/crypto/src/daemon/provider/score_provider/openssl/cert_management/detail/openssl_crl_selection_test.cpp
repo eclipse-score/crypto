@@ -27,6 +27,7 @@
 #include <ctime>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace
@@ -100,8 +101,9 @@ EvpPkeyPtr GenerateRsaKey()
     return EvpPkeyPtr{raw};
 }
 
-// Self-signed CA certificate with subject and issuer CN=crl-selection-ca.
-X509Ptr MakeCaCert(EVP_PKEY* key)
+// Self-signed CA certificate with subject and issuer CN=crl-selection-ca. A non-null @p key_usage adds a keyUsage
+// extension with that configuration value, such as "critical,keyCertSign".
+X509Ptr MakeCaCert(EVP_PKEY* key, const char* key_usage = nullptr)
 {
     X509Ptr cert{X509_new()};
     if (!cert)
@@ -117,6 +119,17 @@ X509Ptr MakeCaCert(EVP_PKEY* key)
     X509_NAME_add_entry_by_txt(
         name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("crl-selection-ca"), -1, -1, 0);
     X509_set_issuer_name(cert.get(), name);
+    if (key_usage != nullptr)
+    {
+        X509V3_CTX v3{};
+        X509V3_set_ctx(&v3, cert.get(), cert.get(), nullptr, nullptr, 0);
+        std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> extension{
+            X509V3_EXT_conf_nid(nullptr, &v3, NID_key_usage, key_usage), &X509_EXTENSION_free};
+        if (!extension || X509_add_ext(cert.get(), extension.get(), -1) != 1)
+        {
+            return {};
+        }
+    }
     X509_sign(cert.get(), key, EVP_sha256());
     return cert;
 }
@@ -213,6 +226,20 @@ CrlPtr MakeCrlWithUndecodableNumber(X509* ca_cert, EVP_PKEY* signer, std::int64_
     std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> extension{
         X509_EXTENSION_create_by_NID(nullptr, NID_crl_number, 0, value.get()), &X509_EXTENSION_free};
     if (!extension || X509_CRL_add_ext(crl.get(), extension.get(), -1) != 1)
+    {
+        return {};
+    }
+    X509_CRL_sign(crl.get(), signer, EVP_sha256());
+    return crl;
+}
+
+// CRL numbered @p crl_number that carries the critical deltaCRLIndicator for the base CRL numbered @p base_number.
+CrlPtr MakeDeltaCrl(X509* ca_cert, EVP_PKEY* signer, std::int64_t this_update, long crl_number, long base_number)
+{
+    CrlPtr crl = MakeCrl(ca_cert, signer, this_update, crl_number);
+    Asn1IntegerPtr base{ASN1_INTEGER_new()};
+    if (!crl || !base || ASN1_INTEGER_set(base.get(), base_number) != 1 ||
+        X509_CRL_add1_ext_i2d(crl.get(), NID_delta_crl, base.get(), 1, 0) != 1)
     {
         return {};
     }
@@ -508,4 +535,56 @@ TEST_F(OpenSslCrlSelectionTest, CrlWithMatchingMetadataIsAccepted)
 
     ASSERT_TRUE(second.has_value());
     EXPECT_EQ(second->size(), 1U);
+}
+
+// A delta CRL lists only the changes since its base CRL, so it is no complete revocation list for its issuer.
+TEST_F(OpenSslCrlSelectionTest, DeltaCrlIsSkipped)
+{
+    const auto delta = MakeDeltaCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 5L, 1L);
+    ASSERT_NE(delta.get(), nullptr);
+
+    const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(delta.get())}, candidates_, kSelectionTime);
+
+    ASSERT_TRUE(selected.has_value());
+    EXPECT_TRUE(selected->empty());
+}
+
+// A delta CRL with a higher number does not displace the base CRL of the same issuer.
+TEST_F(OpenSslCrlSelectionTest, DeltaCrlDoesNotDisplaceItsBase)
+{
+    const auto base = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L);
+    const auto delta = MakeDeltaCrl(ca_cert_.get(), ca_key_.get(), kBaseTime + 60, 5L, 1L);
+    ASSERT_NE(base.get(), nullptr);
+    ASSERT_NE(delta.get(), nullptr);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(delta.get()), MakeDerCrlData(base.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 1U);
+    EXPECT_EQ((*selected)[0].metadata.crl_number, 1U);
+}
+
+// A CRL whose only candidate issuer has a key usage without CRL signing is skipped; one with CRL signing is selected.
+TEST_F(OpenSslCrlSelectionTest, CrlIsSelectedOnlyForAnIssuerThatMaySignCrls)
+{
+    score::crypto::daemon::provider::score_provider::openssl::OpenSslCertParser parser{
+        score::crypto::daemon::common::ProviderId{1U}};
+    for (const auto& usage :
+         {std::make_pair("critical,keyCertSign", false), std::make_pair("critical,keyCertSign,cRLSign", true)})
+    {
+        SCOPED_TRACE(usage.first);
+        const auto issuer = MakeCaCert(ca_key_.get(), usage.first);
+        ASSERT_NE(issuer.get(), nullptr);
+        const auto der = X509ToDer(issuer.get());
+        const auto parsed = parser.ParseCertificate(der.data(), der.size(), score::crypto::FormatType::kDer);
+        ASSERT_TRUE(parsed.has_value());
+        const auto crl = MakeCrl(issuer.get(), ca_key_.get(), kBaseTime, 1L);
+        ASSERT_NE(crl.get(), nullptr);
+
+        const auto selected = SelectCrlsPerIssuer({MakeDerCrlData(crl.get())}, {*parsed}, kSelectionTime);
+
+        ASSERT_TRUE(selected.has_value());
+        EXPECT_EQ(selected->size(), usage.second ? 1U : 0U);
+    }
 }

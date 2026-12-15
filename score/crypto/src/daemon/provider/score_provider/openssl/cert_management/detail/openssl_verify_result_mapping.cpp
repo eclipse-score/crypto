@@ -67,6 +67,9 @@ std::optional<::score::crypto::CertVerifyResult> MapX509Error(int x509_err)
         case X509_V_ERR_CRL_SIGNATURE_FAILURE:
         case X509_V_ERR_CRL_NOT_YET_VALID:
         case X509_V_ERR_CRL_HAS_EXPIRED:
+        // The CRL does not cover the certificate, or cannot be interpreted, so it is no evidence about it.
+        case X509_V_ERR_DIFFERENT_CRL_SCOPE:
+        case X509_V_ERR_UNHANDLED_CRITICAL_CRL_EXTENSION:
             return R::kRevocationStatusUnavailable;
         default:
             return std::nullopt;

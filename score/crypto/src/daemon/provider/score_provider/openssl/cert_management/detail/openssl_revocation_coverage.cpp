@@ -26,6 +26,7 @@ namespace score::crypto::daemon::provider::openssl::detail
 namespace
 {
 
+// Failures that leave a certificate without usable CRL evidence.
 bool IsUnavailableCrlError(int x509_err)
 {
     switch (x509_err)
@@ -35,13 +36,30 @@ bool IsUnavailableCrlError(int x509_err)
         case X509_V_ERR_UNABLE_TO_DECRYPT_CRL_SIGNATURE:
         case X509_V_ERR_CRL_NOT_YET_VALID:
         case X509_V_ERR_CRL_HAS_EXPIRED:
+        case X509_V_ERR_DIFFERENT_CRL_SCOPE:
+        case X509_V_ERR_UNHANDLED_CRITICAL_CRL_EXTENSION:
             return true;
         default:
             return false;
     }
 }
 
+// Every failure that OpenSSL raises while looking up, checking, or applying a CRL, apart from a revocation.
+bool IsCrlError(int x509_err)
+{
+    return IsUnavailableCrlError(x509_err) || x509_err == X509_V_ERR_CRL_SIGNATURE_FAILURE ||
+           x509_err == X509_V_ERR_KEYUSAGE_NO_CRL_SIGN;
+}
+
 }  // namespace
+
+bool IsOutsideRevocationScope(X509_STORE_CTX* ctx, const RevocationCoverageState& state)
+{
+    const int depth = X509_STORE_CTX_get_error_depth(ctx);
+    const int anchor = TrustAnchorIndex(ctx, state.path_ends_at_first_anchor);
+    // The leaf is always in the scope, also when it is the trust anchor itself.
+    return anchor >= 0 && depth > 0 && depth >= anchor;
+}
 
 int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx)
 {
@@ -49,9 +67,15 @@ int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx)
         return 1;
 
     auto* state = static_cast<RevocationCoverageState*>(X509_STORE_CTX_get_app_data(ctx));
-    if (state != nullptr && X509_STORE_CTX_get_error(ctx) == X509_V_ERR_CERT_REVOKED)
+    if (state == nullptr)
+        return 0;
+    const int error = X509_STORE_CTX_get_error(ctx);
+    if (error == X509_V_ERR_CERT_REVOKED)
         state->revoking_crl = X509_STORE_CTX_get0_current_crl(ctx);
-    if (state == nullptr || !state->best_effort || !IsUnavailableCrlError(X509_STORE_CTX_get_error(ctx)))
+
+    const bool outside_scope = IsCrlError(error) && IsOutsideRevocationScope(ctx, *state);
+    const bool tolerated = state->best_effort && IsUnavailableCrlError(error);
+    if (!outside_scope && !tolerated)
         return 0;
 
     X509_STORE_CTX_set_error(ctx, X509_V_OK);
@@ -77,6 +101,8 @@ int RecordCrlUse(X509_STORE_CTX* ctx, X509_CRL* crl, X509* certificate)
         X509_STORE_CTX_set_error(ctx, X509_V_ERR_UNSPECIFIED);
         return 0;
     }
+    if (IsOutsideRevocationScope(ctx, *state))
+        return 1;
     if (std::find(state->used_crls.begin(), state->used_crls.end(), crl) == state->used_crls.end())
         state->used_crls.push_back(crl);
     return state->default_cert_crl(ctx, crl, certificate);

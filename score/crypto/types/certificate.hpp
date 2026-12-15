@@ -60,9 +60,11 @@ enum class CertVerifyResult : uint8_t
     kNotYetValid,
     /// @brief Available revocation evidence identifies the certificate as revoked.
     kRevoked,
-    /// @brief Under kFailClosed, fresh revocation evidence was unavailable for a certificate that needed checking.
+    /// @brief The revocation status of a certificate that needed checking could not be established.
     ///
-    /// This includes a missing applicable CRL or OCSP response for a required issuer.
+    /// Under kFailClosed, fresh revocation evidence was unavailable, including a missing applicable CRL or OCSP
+    /// response for a required issuer. Under either coverage policy, the only evidence listing the certificate as
+    /// revoked was not fresh at the verification time.
     kRevocationStatusUnavailable,
     /// @brief A candidate path was built, but none of its certificates matched a configured trust anchor.
     kNoRootFound,

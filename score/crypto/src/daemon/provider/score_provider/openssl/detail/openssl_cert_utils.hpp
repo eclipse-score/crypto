@@ -115,6 +115,15 @@ std::uint64_t ReadCrlNumber(const X509_CRL* crl);
 /// @return False if the CRL is malformed in this way; true otherwise, including when the extension is absent.
 bool ReadEncodedCrlNumber(const X509_CRL* crl, UniqueAsn1Integer& number);
 
+/// @brief Tells whether a CRL is a delta CRL.
+///
+/// A delta CRL carries the deltaCRLIndicator extension and lists only the changes since its base CRL, so it is no
+/// complete revocation list for its issuer.
+///
+/// @param crl CRL to inspect; must not be null.
+/// @return True if the CRL carries the deltaCRLIndicator extension.
+bool IsDeltaCrl(const X509_CRL* crl);
+
 /// @brief Reads the intrinsic metadata of a CRL.
 ///
 /// Sets fingerprint, this_update, next_update and crl_number. A missing thisUpdate or nextUpdate is reported

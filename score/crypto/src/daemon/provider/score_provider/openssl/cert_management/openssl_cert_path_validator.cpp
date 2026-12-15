@@ -23,6 +23,7 @@
 #include <openssl/err.h>
 #include <openssl/x509.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -56,8 +57,8 @@ using openssl_detail::UniqueX509;
 using openssl_detail::UniqueX509Store;
 using openssl_detail::UniqueX509StoreCtx;
 
-// Returns nullptr if the store cannot be allocated or configured; unparseable anchors are left out and counted in
-// skipped.
+// Returns nullptr if the store cannot be allocated or configured; anchors that cannot be parsed or added are left out
+// and counted in skipped.
 UniqueX509Store BuildTrustStore(const PathValidationRequest& request, std::size_t& skipped)
 {
     UniqueX509Store store{X509_STORE_new()};
@@ -90,9 +91,13 @@ UniqueX509Store BuildTrustStore(const PathValidationRequest& request, std::size_
         // X509_STORE_add_cert takes its own reference; anchor_x509 is released when this scope ends.
         if (X509_STORE_add_cert(store.get(), anchor_x509.get()) != 1)
         {
-            // A certificate that is already in the store is not a failure.
+            // A certificate that is already in the store is not a failure. Any other failure leaves the anchor out of
+            // the store, so it counts as a skipped input.
             if (ERR_GET_REASON(ERR_peek_last_error()) != X509_R_CERT_ALREADY_IN_HASH_TABLE)
-                score::mw::log::LogWarn() << kLogPrefix << "X509_STORE_add_cert failed for a trust anchor";
+            {
+                score::mw::log::LogError() << kLogPrefix << "X509_STORE_add_cert failed for a trust anchor, skipping";
+                ++skipped;
+            }
             ERR_clear_error();
         }
     }
@@ -163,18 +168,21 @@ score::crypto::Expected<std::vector<ParsedCrl>, Error> ConfigureCrlChecks(
     return applied;
 }
 
-// Maps the verified chain back to the caller's certificate objects, leaf first. Every chain entry must match a
-// supplied certificate; a mismatch means the index and the path disagree, so no chain is returned.
+// Maps the verified chain back to the caller's certificate objects, from the leaf to the trust anchor at
+// @p anchor_index; certificates that OpenSSL placed above the anchor are not part of it. Every chain entry must match
+// a supplied certificate; a mismatch means the index and the path disagree, so no chain is returned.
 score::crypto::Expected<std::vector<CertSptr>, Error> ExtractChain(
     STACK_OF(X509) * chain,
+    int anchor_index,
     const std::unordered_map<std::string, CertSptr>& fingerprint_index)
 {
     std::vector<CertSptr> verified;
-    if (chain == nullptr)
+    if (chain == nullptr || anchor_index < 0)
         return verified;
 
-    verified.reserve(static_cast<std::size_t>(sk_X509_num(chain)));
-    for (int i = 0; i < sk_X509_num(chain); ++i)
+    const int length = std::min(anchor_index + 1, sk_X509_num(chain));
+    verified.reserve(static_cast<std::size_t>(length));
+    for (int i = 0; i < length; ++i)
     {
         const std::string fingerprint = openssl_detail::FingerprintOf(sk_X509_value(chain, i));
         const auto found = fingerprint_index.find(fingerprint);
@@ -265,7 +273,10 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
     }
 
     // The coverage state is declared before the context so that it outlives the context's app data pointer.
-    RevocationCoverageState coverage_state{request.revocation_coverage == RevocationCoverage::kBestEffort};
+    const bool path_ends_at_first_anchor = request.chain_termination == ChainTermination::kTrustStoreTerminated;
+    RevocationCoverageState coverage_state;
+    coverage_state.best_effort = request.revocation_coverage == RevocationCoverage::kBestEffort;
+    coverage_state.path_ends_at_first_anchor = path_ends_at_first_anchor;
 
     UniqueX509StoreCtx ctx{X509_STORE_CTX_new()};
     if (!ctx)
@@ -335,7 +346,9 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
     if (verdict != CertVerifyResult::kValid)
         return outcome;
 
-    auto chain = ExtractChain(X509_STORE_CTX_get0_chain(ctx.get()), fingerprint_index);
+    auto chain = ExtractChain(X509_STORE_CTX_get0_chain(ctx.get()),
+                              openssl_detail::TrustAnchorIndex(ctx.get(), path_ends_at_first_anchor),
+                              fingerprint_index);
     if (!chain.has_value())
         return score::crypto::make_unexpected(chain.error());
     outcome.chain = std::move(chain.value());

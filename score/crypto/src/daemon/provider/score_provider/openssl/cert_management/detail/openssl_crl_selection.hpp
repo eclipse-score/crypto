@@ -41,20 +41,21 @@ struct ParsedCrl
 
 /// @brief Parses CRLs and keeps one per issuer.
 ///
-/// Each CRL is parsed from its own bytes and format. Its issuer is the candidate whose subject matches the CRL issuer
-/// name and whose key verifies the CRL signature. When the caller supplied metadata for a CRL, its fingerprint must
-/// match the digest of the parsed CRL; a mismatch means the metadata does not describe these bytes, and the CRL is
-/// skipped. A CRL whose bytes carry no nextUpdate has no expiry bound and is skipped; supplied metadata is not
-/// required for this check.
+/// Each CRL is parsed from its own bytes and format. A delta CRL is skipped, since it lists only the changes since its
+/// base CRL. The issuer of a CRL is the candidate whose subject matches the CRL issuer name, whose key usage, if
+/// present, permits CRL signing, and whose key verifies the CRL signature. When the caller supplied metadata for a
+/// CRL, its fingerprint must match the digest of the parsed CRL; a mismatch means the metadata does not describe these
+/// bytes, and the CRL is skipped. A CRL whose bytes carry no nextUpdate has no expiry bound and is skipped; supplied
+/// metadata is not required for this check.
 ///
 /// Per issuer, a CRL that is fresh at @p verification_time wins over one that is not, so a CRL issued after that time
 /// does not displace one that covers it. Among CRLs that are equally fresh, the CRL with the highest CRL number wins,
 /// and a numbered CRL beats an unnumbered one. The encoded numbers are compared, so numbers of any width are ordered
 /// by value and a CRL numbered 0 counts as numbered. Equal numbers, or two unnumbered CRLs, fall back to the latest
 /// thisUpdate, and a full tie keeps the earlier CRL. CRLs
-/// that fail to parse, that no candidate issuer signed, whose metadata does not match, that have no nextUpdate, or
-/// whose crlNumber cannot be decoded or occurs more than once are skipped, so they take no part in the per-issuer
-/// selection. The returned CRLs keep the order of @p crls.
+/// that fail to parse, that are delta CRLs, that no candidate issuer signed, whose metadata does not match, that have
+/// no nextUpdate, or whose crlNumber cannot be decoded or occurs more than once are skipped, so they take no part in
+/// the per-issuer selection. The returned CRLs keep the order of @p crls.
 ///
 /// @param crls CRLs to consider; entries must not be null.
 /// @param issuer_candidates Certificates that may have issued the CRLs (leaf, untrusted, trust anchors).

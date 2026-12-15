@@ -34,6 +34,16 @@ std::string FingerprintOf(const X509* x)
     return std::string(reinterpret_cast<const char*>(digest.data()), digest.size());
 }
 
+int TrustAnchorIndex(X509_STORE_CTX* ctx, bool path_ends_at_first_anchor)
+{
+    STACK_OF(X509)* path = X509_STORE_CTX_get0_chain(ctx);
+    const int last = path == nullptr ? -1 : sk_X509_num(path) - 1;
+    if (last < 0 || !path_ends_at_first_anchor)
+        return last;
+    const int first_trusted = X509_STORE_CTX_get_num_untrusted(ctx);
+    return first_trusted < last ? first_trusted : last;
+}
+
 std::unordered_map<std::string, CertSptr> BuildFingerprintIndex(const CertSptr& leaf,
                                                                 const std::vector<CertSptr>& untrusted,
                                                                 const std::vector<CertSptr>& trust_anchors)

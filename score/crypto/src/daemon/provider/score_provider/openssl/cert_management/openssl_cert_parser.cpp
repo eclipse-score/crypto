@@ -391,6 +391,10 @@ score::crypto::Expected<score::crypto::CrlMetadata, common::DaemonErrorCode> Ope
         ERR_clear_error();
         return score::crypto::make_unexpected(Error::kCertificateParsingFailed);
     }
+    // A delta CRL lists only the changes since its base CRL and is not used as revocation evidence, so it is not
+    // stored.
+    if (openssl_detail::IsDeltaCrl(x509_crl.get()))
+        return score::crypto::make_unexpected(Error::kUnsupportedOperation);
 
     // 2. Parse the issuer certificate.
     X509Ptr issuer_x509 = ParseX509(issuer_cert_data, issuer_cert_size, issuer_cert_format);

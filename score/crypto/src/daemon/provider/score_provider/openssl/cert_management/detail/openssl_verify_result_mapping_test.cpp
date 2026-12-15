@@ -80,6 +80,13 @@ TEST(OpenSslVerifyResultMappingTest, FurtherDecisionsMapToExistingVerdicts)
     ExpectVerifyResult(X509_V_ERR_KEYUSAGE_NO_CRL_SIGN, CertVerifyResult::kRevocationStatusUnavailable);
 }
 
+// A CRL that does not cover the certificate, or that cannot be interpreted, leaves its revocation status unknown.
+TEST(OpenSslVerifyResultMappingTest, UnusableCrlsMapToRevocationStatusUnavailable)
+{
+    ExpectVerifyResult(X509_V_ERR_DIFFERENT_CRL_SCOPE, CertVerifyResult::kRevocationStatusUnavailable);
+    ExpectVerifyResult(X509_V_ERR_UNHANDLED_CRITICAL_CRL_EXTENSION, CertVerifyResult::kRevocationStatusUnavailable);
+}
+
 TEST(OpenSslVerifyResultMappingTest, NonOutcomeErrorsHaveNoVerifyResult)
 {
     EXPECT_FALSE(MapX509Error(X509_V_ERR_OUT_OF_MEM).has_value());

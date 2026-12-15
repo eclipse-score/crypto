@@ -132,6 +132,11 @@ bool ReadEncodedCrlNumber(const X509_CRL* crl, UniqueAsn1Integer& number)
     return number != nullptr || critical == -1;
 }
 
+bool IsDeltaCrl(const X509_CRL* crl)
+{
+    return X509_CRL_get_ext_by_NID(crl, NID_delta_crl, -1) >= 0;
+}
+
 bool ReadCrlMetadata(const X509_CRL* crl, score::crypto::CrlMetadata& metadata)
 {
     if (!ComputeSha256(crl, metadata.fingerprint))

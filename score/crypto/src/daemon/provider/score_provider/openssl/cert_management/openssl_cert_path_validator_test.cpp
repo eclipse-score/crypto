@@ -276,6 +276,31 @@ X509CrlPtr MakeRevokingCrl(X509* issuer,
     return crl;
 }
 
+// Turns @p crl into a delta CRL of the base CRL numbered @p base_number: adds the CRL number @p crl_number and the
+// critical deltaCRLIndicator, then signs the CRL again with @p issuer_key.
+bool MakeDelta(X509_CRL* crl, EVP_PKEY* issuer_key, long crl_number, long base_number)
+{
+    std::unique_ptr<ASN1_INTEGER, decltype(&ASN1_INTEGER_free)> number{ASN1_INTEGER_new(), &ASN1_INTEGER_free};
+    std::unique_ptr<ASN1_INTEGER, decltype(&ASN1_INTEGER_free)> base{ASN1_INTEGER_new(), &ASN1_INTEGER_free};
+    if (!number || !base || ASN1_INTEGER_set(number.get(), crl_number) != 1 ||
+        ASN1_INTEGER_set(base.get(), base_number) != 1)
+        return false;
+    if (X509_CRL_add1_ext_i2d(crl, NID_crl_number, number.get(), 0, 0) != 1 ||
+        X509_CRL_add1_ext_i2d(crl, NID_delta_crl, base.get(), 1, 0) != 1)
+        return false;
+    return X509_CRL_sign(crl, issuer_key, EVP_sha256()) > 0;
+}
+
+// Adds the CRL number @p crl_number to @p crl, then signs the CRL again with @p issuer_key.
+bool AddCrlNumber(X509_CRL* crl, EVP_PKEY* issuer_key, long crl_number)
+{
+    std::unique_ptr<ASN1_INTEGER, decltype(&ASN1_INTEGER_free)> number{ASN1_INTEGER_new(), &ASN1_INTEGER_free};
+    if (!number || ASN1_INTEGER_set(number.get(), crl_number) != 1 ||
+        X509_CRL_add1_ext_i2d(crl, NID_crl_number, number.get(), 0, 0) != 1)
+        return false;
+    return X509_CRL_sign(crl, issuer_key, EVP_sha256()) > 0;
+}
+
 std::vector<std::uint8_t> CertificateToDer(X509* certificate)
 {
     unsigned char* buffer = nullptr;
@@ -1169,4 +1194,354 @@ TEST(OpenSslCertPathValidatorTest, CrlIsNotConsultedWithoutARevocationSource)
     ASSERT_TRUE(outcome.has_value());
     EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
+}
+
+// ---------------------------------------------------------------------------
+// Revocation scope: certificates below the trust anchor, and the leaf when it is the anchor
+// ---------------------------------------------------------------------------
+
+TEST(OpenSslCertPathValidatorTest, IntermediateAnchorNeedsNoCrlOfItsOwn)
+{
+    RecordProperty("PartiallyVerifies",
+                   "comp_req__crypto__cert_revocation_anchor, comp_req__crypto__cert_fail_closed, "
+                   "comp_req__crypto__cert_used_crls");
+    RecordProperty("Description",
+                   "Under kTrustStoreTerminated and fail-closed coverage, a path that ends at a trusted intermediate "
+                   "is reported as kValid with only the intermediate's CRL for the leaf, whether or not the root is "
+                   "also trusted, and only that CRL is reported as used.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const std::int64_t leaf_crl_this_update = kChainTime - kOneDay;
+    const auto leaf_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), leaf_crl_this_update, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(leaf_crl.get(), nullptr);
+    const auto intermediate = ParseDer(parser, chain.intermediate.get());
+    const auto root = ParseDer(parser, chain.root.get());
+
+    for (const bool root_trusted : {false, true})
+    {
+        SCOPED_TRACE(root_trusted ? "root also trusted" : "intermediate only");
+        PathValidationRequest request = ChainRequest(parser, chain);
+        request.untrusted.clear();
+        request.trust_anchors = {intermediate};
+        if (root_trusted)
+            request.trust_anchors.push_back(root);
+        request.chain_termination = score::crypto::ChainTerminationPolicy::kTrustStoreTerminated;
+        request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+        request.crls = {MakeDerCrl(CrlToDer(leaf_crl.get()))};
+
+        OpenSslCertPathValidator validator;
+        const auto outcome = validator.Validate(request);
+
+        ASSERT_TRUE(outcome.has_value());
+        EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
+        ASSERT_EQ(outcome->chain.size(), 2U);
+        EXPECT_EQ(outcome->chain[1], intermediate);
+        ASSERT_EQ(outcome->selected_crl_metadata.size(), 1U);
+        EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, leaf_crl_this_update);
+    }
+}
+
+TEST(OpenSslCertPathValidatorTest, RevocationOfAnIntermediateAnchorIsNotApplied)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revocation_anchor, comp_req__crypto__cert_used_crls");
+    RecordProperty("Description",
+                   "Under kTrustStoreTerminated, a path that ends at a trusted intermediate is reported as kValid "
+                   "although a CRL of the also trusted root lists the intermediate, and that CRL is not reported as "
+                   "used.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const std::int64_t leaf_crl_this_update = kChainTime - kOneDay;
+    const auto leaf_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), leaf_crl_this_update, kChainTime + kOneDay, nullptr);
+    const auto root_crl = MakeRevokingCrl(chain.root.get(),
+                                          chain.root_key.get(),
+                                          kChainTime - 2 * kOneDay,
+                                          kChainTime + kOneDay,
+                                          chain.intermediate.get());
+    ASSERT_NE(leaf_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.untrusted.clear();
+    request.trust_anchors = {ParseDer(parser, chain.intermediate.get()), ParseDer(parser, chain.root.get())};
+    request.chain_termination = score::crypto::ChainTerminationPolicy::kTrustStoreTerminated;
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(root_crl.get())), MakeDerCrl(CrlToDer(leaf_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
+    ASSERT_EQ(outcome->selected_crl_metadata.size(), 1U);
+    EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, leaf_crl_this_update);
+}
+
+TEST(OpenSslCertPathValidatorTest, RevokedLeafBelowAnIntermediateAnchorIsRevoked)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revocation_scope, comp_req__crypto__cert_revoked");
+    RecordProperty("Description",
+                   "Under kTrustStoreTerminated, a leaf listed in the CRL of the trusted intermediate that ends its "
+                   "path is reported as kRevoked.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto leaf_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                          chain.intermediate_key.get(),
+                                          kChainTime - kOneDay,
+                                          kChainTime + kOneDay,
+                                          chain.leaf.get());
+    ASSERT_NE(leaf_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.untrusted.clear();
+    request.trust_anchors = {ParseDer(parser, chain.intermediate.get())};
+    request.chain_termination = score::crypto::ChainTerminationPolicy::kTrustStoreTerminated;
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(leaf_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevoked);
+    EXPECT_TRUE(outcome->chain.empty());
+}
+
+TEST(OpenSslCertPathValidatorTest, RootRequiredChecksAnIntermediateThatIsAlsoTrusted)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revocation_scope, comp_req__crypto__cert_fail_closed");
+    RecordProperty("Description",
+                   "Under kRootRequired the trust anchor is the self-signed root, so an intermediate that is also "
+                   "trusted still needs the root's CRL, and fail-closed coverage reports kRevocationStatusUnavailable "
+                   "without it.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto leaf_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(leaf_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.untrusted.clear();
+    request.trust_anchors = {ParseDer(parser, chain.intermediate.get()), ParseDer(parser, chain.root.get())};
+    request.chain_termination = score::crypto::ChainTerminationPolicy::kRootRequired;
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(leaf_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevocationStatusUnavailable);
+}
+
+TEST(OpenSslCertPathValidatorTest, RevocationOfARootAnchorIsNotApplied)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revocation_anchor");
+    RecordProperty("Description",
+                   "Under kRootRequired, a root CRL that lists the root itself does not revoke the path; the root is "
+                   "the trust anchor and outside the revocation scope.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto leaf_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    const auto root_crl = MakeRevokingCrl(
+        chain.root.get(), chain.root_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, chain.root.get());
+    ASSERT_NE(leaf_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(leaf_crl.get())), MakeDerCrl(CrlToDer(root_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->chain.size(), 3U);
+}
+
+TEST(OpenSslCertPathValidatorTest, PinnedLeafWithoutRevocationEvidenceIsUnavailable)
+{
+    RecordProperty("PartiallyVerifies",
+                   "comp_req__crypto__cert_revocation_pinned_leaf, comp_req__crypto__cert_fail_closed");
+    RecordProperty("Description",
+                   "A leaf that is itself the trust anchor is still checked for revocation: without its issuer's CRL, "
+                   "fail-closed coverage reports kRevocationStatusUnavailable, with or without the issuer supplied.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto leaf = ParseDer(parser, chain.leaf.get());
+
+    for (const bool issuer_supplied : {false, true})
+    {
+        SCOPED_TRACE(issuer_supplied ? "issuer supplied" : "leaf only");
+        PathValidationRequest request = ChainRequest(parser, chain);
+        request.trust_anchors = {leaf};
+        if (!issuer_supplied)
+            request.untrusted.clear();
+        request.chain_termination = score::crypto::ChainTerminationPolicy::kTrustStoreTerminated;
+        request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+
+        OpenSslCertPathValidator validator;
+        const auto outcome = validator.Validate(request);
+
+        ASSERT_TRUE(outcome.has_value());
+        EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevocationStatusUnavailable);
+    }
+}
+
+TEST(OpenSslCertPathValidatorTest, PinnedLeafIsCheckedAgainstItsIssuersCrl)
+{
+    RecordProperty("PartiallyVerifies",
+                   "comp_req__crypto__cert_revocation_pinned_leaf, comp_req__crypto__cert_revoked, "
+                   "comp_req__crypto__cert_verified_chain");
+    RecordProperty("Description",
+                   "A leaf that is itself the trust anchor, with its issuer supplied as an untrusted certificate, is "
+                   "reported as kValid with a verified chain of the leaf alone when the issuer's CRL does not list it, "
+                   "and as kRevoked when it does.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto leaf = ParseDer(parser, chain.leaf.get());
+    const auto empty_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    const auto revoking_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                              chain.intermediate_key.get(),
+                                              kChainTime - kOneDay,
+                                              kChainTime + kOneDay,
+                                              chain.leaf.get());
+    ASSERT_NE(empty_crl.get(), nullptr);
+    ASSERT_NE(revoking_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.trust_anchors = {leaf};
+    request.chain_termination = score::crypto::ChainTerminationPolicy::kTrustStoreTerminated;
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    OpenSslCertPathValidator validator;
+
+    request.crls = {MakeDerCrl(CrlToDer(empty_crl.get()))};
+    const auto valid = validator.Validate(request);
+    ASSERT_TRUE(valid.has_value());
+    EXPECT_EQ(valid->verdict, CertVerifyResult::kValid);
+    ASSERT_EQ(valid->chain.size(), 1U);
+    // The leaf and the anchor are separate objects of one certificate; the chain reports the request's leaf.
+    EXPECT_EQ(valid->chain[0], request.leaf);
+    EXPECT_EQ(valid->selected_crl_metadata.size(), 1U);
+
+    request.crls = {MakeDerCrl(CrlToDer(revoking_crl.get()))};
+    const auto revoked = validator.Validate(request);
+    ASSERT_TRUE(revoked.has_value());
+    EXPECT_EQ(revoked->verdict, CertVerifyResult::kRevoked);
+}
+
+// ---------------------------------------------------------------------------
+// CRLs that are not usable revocation evidence
+// ---------------------------------------------------------------------------
+
+TEST(OpenSslCertPathValidatorTest, DeltaCrlDoesNotHideARevocationInItsBase)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revoked");
+    RecordProperty("Description",
+                   "A leaf listed in its issuer's CRL is reported as kRevoked although the issuer also has a "
+                   "higher-numbered delta CRL that does not list it.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto base_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                          chain.intermediate_key.get(),
+                                          kChainTime - 2 * kOneDay,
+                                          kChainTime + kOneDay,
+                                          chain.leaf.get());
+    const auto delta_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    const auto root_crl =
+        MakeRevokingCrl(chain.root.get(), chain.root_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(base_crl.get(), nullptr);
+    ASSERT_NE(delta_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+    ASSERT_TRUE(AddCrlNumber(base_crl.get(), chain.intermediate_key.get(), 1L));
+    ASSERT_TRUE(MakeDelta(delta_crl.get(), chain.intermediate_key.get(), 5L, 1L));
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(delta_crl.get())),
+                    MakeDerCrl(CrlToDer(base_crl.get())),
+                    MakeDerCrl(CrlToDer(root_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevoked);
+}
+
+TEST(OpenSslCertPathValidatorTest, CrlOfAnIssuerThatMayNotSignCrlsIsNotUsed)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_fail_closed, comp_req__crypto__cert_best_effort");
+    RecordProperty("Description",
+                   "A CRL signed by an issuer whose key usage excludes CRL signing is not used as evidence: "
+                   "fail-closed coverage reports kRevocationStatusUnavailable, and best-effort coverage reports "
+                   "kValid.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain(/*root_is_ca=*/true,
+                                 {},
+                                 /*intermediate_is_ca=*/true,
+                                 {{NID_key_usage, "critical,keyCertSign"}});
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto leaf_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    const auto root_crl =
+        MakeRevokingCrl(chain.root.get(), chain.root_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(leaf_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+
+    for (const auto& expectation :
+         {std::make_pair(RevocationCoveragePolicy::kFailClosed, CertVerifyResult::kRevocationStatusUnavailable),
+          std::make_pair(RevocationCoveragePolicy::kBestEffort, CertVerifyResult::kValid)})
+    {
+        SCOPED_TRACE(static_cast<int>(expectation.first));
+        PathValidationRequest request = ChainRequest(parser, chain);
+        request.revocation_coverage = expectation.first;
+        request.crls = {MakeDerCrl(CrlToDer(leaf_crl.get())), MakeDerCrl(CrlToDer(root_crl.get()))};
+
+        OpenSslCertPathValidator validator;
+        const auto outcome = validator.Validate(request);
+
+        ASSERT_TRUE(outcome.has_value());
+        EXPECT_EQ(outcome->verdict, expectation.second);
+    }
 }

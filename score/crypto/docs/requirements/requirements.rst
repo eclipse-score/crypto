@@ -237,7 +237,7 @@ Certificate Verification
    :satisfied_by: comp__crypto
 
    After a ``kValid`` result, the Crypto component shall provide the verified
-   chain, leaf first.
+   chain from the leaf to the trust anchor.
 
 .. comp_req:: Use the selected revocation sources
    :id: comp_req__crypto__cert_revocation_sources
@@ -291,6 +291,47 @@ Certificate Verification
 
    With ``RevocationCoveragePolicy::kBestEffort``, the Crypto component shall
    not fail a verification only because fresh revocation evidence is missing.
+
+.. comp_req:: Check revocation below the trust anchor
+   :id: comp_req__crypto__cert_revocation_scope
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   When a revocation source is selected, the Crypto component shall check the
+   revocation of every certificate of the path below the trust anchor that
+   ends the path.
+
+.. comp_req:: Check revocation of a pinned leaf
+   :id: comp_req__crypto__cert_revocation_pinned_leaf
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   When a revocation source is selected and the leaf is the trust anchor, the
+   Crypto component shall check the revocation of the leaf.
+
+.. comp_req:: Exclude the trust anchor from revocation checking
+   :id: comp_req__crypto__cert_revocation_anchor
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall exclude from revocation checking the trust anchor
+   that ends the path, unless it is the leaf, and every certificate above that
+   trust anchor.
 
 .. comp_req:: Report a violated path constraint
    :id: comp_req__crypto__cert_constraints

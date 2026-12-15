@@ -20,6 +20,7 @@
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/x509.h>
+#include <openssl/x509v3.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -39,8 +40,8 @@ namespace
 constexpr std::string_view kLogPrefix{"[OPENSSL_CERT_PATH] "};
 using Error = common::DaemonErrorCode;
 
-// Returns the fingerprint of the candidate whose key verifies the CRL signature, or nullopt if none does.
-// A name match alone does not establish the issuer.
+// Returns the fingerprint of the candidate that may sign CRLs and whose key verifies the CRL signature, or nullopt if
+// none does. A name match alone does not establish the issuer.
 score::crypto::Expected<std::optional<Sha256Digest>, Error> IssuerFingerprint(X509_CRL* crl,
                                                                               const std::vector<CertSptr>& candidates)
 {
@@ -57,6 +58,10 @@ score::crypto::Expected<std::optional<Sha256Digest>, Error> IssuerFingerprint(X5
             continue;
         const UniqueX509 x509 = CertToX509(*candidate);
         if (!x509 || X509_NAME_cmp(issuer, X509_get_subject_name(x509.get())) != 0)
+            continue;
+        // OpenSSL refuses a CRL whose issuer's key usage excludes CRL signing, so such a candidate issues no usable
+        // CRL. A certificate without a key usage extension may sign CRLs.
+        if ((X509_get_key_usage(x509.get()) & KU_CRL_SIGN) == 0U)
             continue;
 
         std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key{X509_get_pubkey(x509.get()), &EVP_PKEY_free};
@@ -132,6 +137,13 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
             score::mw::log::LogWarn() << kLogPrefix << "failed to parse a CRL, skipping";
             continue;
         }
+        // A delta CRL lists only the changes since its base CRL. Selected alone, or in place of its base, it would
+        // hide the revocations that only the base lists.
+        if (IsDeltaCrl(crl.get()))
+        {
+            score::mw::log::LogWarn() << kLogPrefix << "delta CRL, skipping";
+            continue;
+        }
 
         const auto issuer_fingerprint = IssuerFingerprint(crl.get(), issuer_candidates);
         if (!issuer_fingerprint.has_value())
@@ -141,7 +153,7 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
         }
         if (!issuer_fingerprint.value().has_value())
         {
-            score::mw::log::LogWarn() << kLogPrefix << "CRL is not signed by a supplied issuer, skipping";
+            score::mw::log::LogWarn() << kLogPrefix << "no permitted issuer signed the CRL, skipping";
             continue;
         }
 

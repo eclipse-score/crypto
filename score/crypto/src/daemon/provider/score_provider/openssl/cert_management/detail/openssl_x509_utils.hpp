@@ -69,6 +69,19 @@ UniqueX509 CertToX509(const CertObject& cert);
 /// @return The 32 raw digest bytes (not hex-encoded) in a string, or an empty string on failure.
 std::string FingerprintOf(const X509* x);
 
+/// @brief Returns the position of the trust anchor in the path that a verification context built.
+///
+/// When the path may end at the first trust anchor reached, the anchor is the first certificate that OpenSSL took
+/// from the trust store, which is the certificate after the untrusted ones at the bottom of the path. OpenSSL may
+/// place further certificates above a pinned certificate; they lie beyond the anchor. When the path must end at a
+/// self-signed root, the anchor is that root, the last certificate of the path, even if a certificate below it is
+/// also trusted.
+///
+/// @param ctx Verification context whose path has been built; must not be null.
+/// @param path_ends_at_first_anchor True for ChainTerminationPolicy::kTrustStoreTerminated.
+/// @return Index of the trust anchor, leaf = 0; -1 if the context holds no path.
+int TrustAnchorIndex(X509_STORE_CTX* ctx, bool path_ends_at_first_anchor);
+
 /// @brief Builds a fingerprint-to-certificate index over the certificates of one validation request.
 ///
 /// Used to map a chain built by OpenSSL back to the caller's certificate objects. Null entries are skipped. When a
