@@ -151,12 +151,19 @@ score::crypto::Expected<score::crypto::CertVerifyResult, common::DaemonErrorCode
     }
 
     auto& result = outcome.value();
+    // A missing verdict must not be mistaken for any result, least of all kValid.
+    if (!result.verdict.has_value())
+    {
+        score::mw::log::LogError() << kLogPrefix << "the validator returned no verdict";
+        return score::crypto::make_unexpected(common::DaemonErrorCode::kInternalError);
+    }
+    const score::crypto::CertVerifyResult verdict = result.verdict.value();
     m_selected_crl_metadata = std::move(result.selected_crl_metadata);
-    if (result.result == score::crypto::CertVerifyResult::kValid)
+    if (verdict == score::crypto::CertVerifyResult::kValid)
     {
         m_verified_chain = std::move(result.chain);
     }
-    return result.result;
+    return verdict;
 }
 
 std::uint32_t CertVerificationSession::GetVerifiedChainCertificateCount() const noexcept

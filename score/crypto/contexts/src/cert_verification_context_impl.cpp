@@ -13,6 +13,8 @@
 
 #include "score/crypto/contexts/src/cert_verification_context_impl.hpp"
 
+#include "score/crypto/contexts/src/cert_resource_id_checks.hpp"
+
 #include "score/crypto/common/error_domain.hpp"
 #include "score/crypto/common/src/i_release_callback.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_verification_operations.hpp"
@@ -26,6 +28,7 @@
 #include "score/mw/log/logging.h"
 #include "score/result/result.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -76,6 +79,20 @@ CryptoErrorCode GetResponseError(const proto::ControlResponseValidator& validato
 score::Result<std::monostate> BuildRequestFailure(std::string_view message)
 {
     return score::Result<std::monostate>{score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, message)};
+}
+
+/// Failure for an argument the client can reject without asking the daemon.
+score::Result<std::monostate> InvalidArgument(std::string_view message)
+{
+    return score::Result<std::monostate>{score::unexpect, MakeError(CryptoErrorCode::kInvalidArgument, message)};
+}
+
+/// True when every entry of @p certs names a certificate source.
+bool AreCertificateSources(score::cpp::span<const CryptoResourceId> certs) noexcept
+{
+    return std::all_of(certs.begin(), certs.end(), [](const CryptoResourceId& id) {
+        return IsCertificateSourceId(id);
+    });
 }
 
 /// Sends a request, bounded by @p operation_timeout, and requires a successful reply to @p op_id. A failure carries
@@ -173,6 +190,11 @@ void CertVerificationContextImpl::CloseContext() noexcept
 
 score::Result<std::monostate> CertVerificationContextImpl::SetCertificate(const CryptoResourceId& cert)
 {
+    if (!IsCertificateSourceId(cert))
+    {
+        return InvalidArgument("SetCertificate requires a certificate or certificate slot");
+    }
+
     // Request: [0] = certificate node id (uint64).
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_VERIFICATION, cm_ops::CERT_VERIFY_SET_LEAF};
     auto req =
@@ -187,6 +209,11 @@ score::Result<std::monostate> CertVerificationContextImpl::SetCertificate(const 
 score::Result<std::monostate> CertVerificationContextImpl::SetCertificateChain(
     score::cpp::span<const CryptoResourceId> chain)
 {
+    if (!AreCertificateSources(chain))
+    {
+        return InvalidArgument("SetCertificateChain requires certificates or certificate slots");
+    }
+
     // Request: one certificate node id (uint64) per entry, leaf first. The daemon reads every parameter.
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_VERIFICATION, cm_ops::CERT_VERIFY_SET_CHAIN};
     proto::ControlRequestBuilder builder{};
@@ -206,6 +233,11 @@ score::Result<std::monostate> CertVerificationContextImpl::SetCertificateChain(
 score::Result<std::monostate> CertVerificationContextImpl::SetVerificationTrustStore(
     const CryptoResourceId& trust_store)
 {
+    if (!IsTrustStoreId(trust_store))
+    {
+        return InvalidArgument("SetVerificationTrustStore requires a trust store");
+    }
+
     // Request: [0] = trust-store node id (uint64).
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_VERIFICATION, cm_ops::CERT_VERIFY_SET_TRUST_STORE};
     auto req = proto::ControlRequestBuilder()
@@ -223,6 +255,11 @@ score::Result<std::monostate> CertVerificationContextImpl::SetVerificationTrustS
 score::Result<std::monostate> CertVerificationContextImpl::SetTrustedCertificates(
     score::cpp::span<const CryptoResourceId> certs)
 {
+    if (!AreCertificateSources(certs))
+    {
+        return InvalidArgument("SetTrustedCertificates requires certificates or certificate slots");
+    }
+
     // Request: one certificate node id (uint64) per entry. The complete set travels in one request.
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_VERIFICATION, cm_ops::CERT_VERIFY_SET_TRUSTED};
     proto::ControlRequestBuilder builder{};
@@ -258,6 +295,11 @@ score::Result<std::monostate> CertVerificationContextImpl::SetChainTerminationPo
 score::Result<std::monostate> CertVerificationContextImpl::SetUntrustedCertificates(
     score::cpp::span<const CryptoResourceId> certificates)
 {
+    if (!AreCertificateSources(certificates))
+    {
+        return InvalidArgument("SetUntrustedCertificates requires certificates or certificate slots");
+    }
+
     // Request: one certificate node id (uint64) per entry. The daemon reads every parameter.
     const proto::OperationIdentifier op_id{actors::OP_ACTOR_CERT_VERIFICATION, cm_ops::CERT_VERIFY_SET_UNTRUSTED};
     proto::ControlRequestBuilder builder{};

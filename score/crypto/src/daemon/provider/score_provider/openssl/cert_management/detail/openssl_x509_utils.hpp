@@ -71,9 +71,8 @@ std::string FingerprintOf(const X509* x);
 
 /// @brief Builds a fingerprint-to-certificate index over the certificates of one validation request.
 ///
-/// Used to map a chain built by OpenSSL back to the caller's certificate objects. Null entries and certificates
-/// without a fingerprint are skipped. When a fingerprint occurs more than once, the first certificate inserted
-/// (leaf, untrusted, trust anchors) wins.
+/// Used to map a chain built by OpenSSL back to the caller's certificate objects. Null entries are skipped. When a
+/// fingerprint occurs more than once, the first certificate inserted (leaf, untrusted, trust anchors) wins.
 ///
 /// @param leaf Leaf certificate.
 /// @param untrusted Presented intermediates.

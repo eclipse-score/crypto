@@ -62,9 +62,10 @@ struct PathValidationRequest
 /// @brief Outcome of one path validation.
 struct PathValidationResult
 {
-    /// Verification verdict, set on every return path of the validator. A failed verdict is a result, not an error.
-    score::crypto::CertVerifyResult result{score::crypto::CertVerifyResult::kValid};
-    /// Established chain, leaf first. Empty unless @c result is kValid.
+    /// Verification verdict. A validator sets it on every successful return, and a failed verdict is a result, not an
+    /// error. It has no default, so a result without a verdict is detectable and is treated as an internal error.
+    std::optional<score::crypto::CertVerifyResult> verdict;
+    /// Established chain, leaf first. Empty unless @c verdict is kValid.
     std::vector<std::shared_ptr<score::crypto::daemon::cert_management::CertObject>> chain;
     /// Metadata of the CRLs the validator used for revocation checks, in the order it used them.
     std::vector<score::crypto::CrlMetadata> selected_crl_metadata;

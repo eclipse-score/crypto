@@ -47,6 +47,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -513,6 +514,52 @@ TEST_F(CertVerificationExecutorTest, RefusesAnUnknownOperationAndAnotherActor)
 
 class CertVerificationSessionTest : public CertVerificationFixture
 {
+  protected:
+    /// While a session holds its trust-store reference, the store's anchor cache is warm and a rotated member
+    /// certificate is not seen. Checks that @p release drops the reference: the cache is evicted, so the next read
+    /// loads the rotated certificate from disk.
+    void ExpectReleaseEvictsTheAnchorCache(
+        const std::function<void(std::unique_ptr<cert::CertVerificationSession>&)>& release)
+    {
+        const auto store = m_trust_store_manager->GetStore(m_trust_store_handle);
+        ASSERT_NE(store, nullptr);
+        const auto member_path = m_dir / "exclusive.pem";
+
+        const auto updated =
+            m_parser->ParseCertificate(m_updated_bytes.data(), m_updated_bytes.size(), FormatType::kPem);
+        ASSERT_TRUE(updated.has_value());
+        const std::string updated_subject{updated.value()->GetSubject()};
+
+        auto session = MakeSession();
+        ASSERT_TRUE(session->SetTrustStore(m_trust_store_node).has_value());
+
+        std::string initial_subject;
+        {
+            auto anchors = store->GetAnchors();
+            ASSERT_TRUE(anchors.has_value());
+            ASSERT_EQ(anchors->size(), 1U);
+            initial_subject = std::string{(*anchors)[0]->GetSubject()};
+        }
+        ASSERT_NE(initial_subject, updated_subject);
+
+        std::filesystem::copy_file(::tests::utility::TestVectorPath(kUpdatedVector),
+                                   member_path,
+                                   std::filesystem::copy_options::overwrite_existing);
+
+        {
+            auto anchors = store->GetAnchors();
+            ASSERT_TRUE(anchors.has_value());
+            ASSERT_EQ(anchors->size(), 1U);
+            EXPECT_EQ(std::string{(*anchors)[0]->GetSubject()}, initial_subject);
+        }
+
+        release(session);
+
+        auto reloaded = store->GetAnchors();
+        ASSERT_TRUE(reloaded.has_value());
+        ASSERT_EQ(reloaded->size(), 1U);
+        EXPECT_EQ(std::string{(*reloaded)[0]->GetSubject()}, updated_subject);
+    }
 };
 
 TEST_F(CertVerificationSessionTest, BuildsTheRequestAndPassesVerdictsThrough)
@@ -561,7 +608,7 @@ TEST_F(CertVerificationSessionTest, BuildsTheRequestAndPassesVerdictsThrough)
 
     // kValid: the chain is kept and exported.
     path_provider::PathValidationResult valid;
-    valid.result = score::crypto::CertVerifyResult::kValid;
+    valid.verdict = score::crypto::CertVerifyResult::kValid;
     valid.chain = {leaf_object.value(), root_object.value()};
     valid.selected_crl_metadata = {selected};
     m_log->next = valid;
@@ -606,7 +653,7 @@ TEST_F(CertVerificationSessionTest, BuildsTheRequestAndPassesVerdictsThrough)
 
     // kRevoked: no chain is kept, and the selected CRL metadata is still reported.
     path_provider::PathValidationResult revoked;
-    revoked.result = score::crypto::CertVerifyResult::kRevoked;
+    revoked.verdict = score::crypto::CertVerifyResult::kRevoked;
     revoked.selected_crl_metadata = {selected};
     m_log->next = revoked;
 
@@ -620,6 +667,28 @@ TEST_F(CertVerificationSessionTest, BuildsTheRequestAndPassesVerdictsThrough)
     ASSERT_TRUE(packed.has_value());
     ASSERT_EQ(packed.value().size(), cert::CrlMetadataWireLayout::kEntrySize);
     EXPECT_EQ(packed.value().front(), 0xABU);
+}
+
+// A validator result without a verdict is an internal error, and none of its chain or CRL metadata is kept.
+TEST_F(CertVerificationSessionTest, ResultWithoutAVerdictIsAnInternalError)
+{
+    auto session = MakeSession();
+    ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
+    ASSERT_TRUE(session->SetTrustStore(m_trust_store_node).has_value());
+    session->SetEvidenceMode(score::crypto::VerificationEvidenceMode::kChainAndCrl);
+
+    path_provider::PathValidationResult no_verdict;
+    no_verdict.selected_crl_metadata = {score::crypto::CrlMetadata{}};
+    m_log->next = no_verdict;
+
+    const auto verdict = session->Verify();
+
+    ASSERT_FALSE(verdict.has_value());
+    EXPECT_EQ(verdict.error(), Error::kInternalError);
+    EXPECT_EQ(session->GetVerifiedChainCertificateCount(), 0U);
+    const auto packed = session->GetSelectedCrlMetadata();
+    ASSERT_TRUE(packed.has_value());
+    EXPECT_TRUE(packed.value().empty());
 }
 
 TEST_F(CertVerificationSessionTest, RefusesAVerificationWithoutALeaf)
@@ -674,7 +743,7 @@ TEST_F(CertVerificationSessionTest, PassesNoCrlsWhenNoRevocationSourceIsSelected
     session->SetRevocationCheckPolicy(score::crypto::RevocationCheckPolicy::kNone);
 
     path_provider::PathValidationResult valid;
-    valid.result = score::crypto::CertVerifyResult::kValid;
+    valid.verdict = score::crypto::CertVerifyResult::kValid;
     m_log->next = valid;
     ASSERT_TRUE(session->Verify().has_value());
 
@@ -697,7 +766,7 @@ TEST_F(CertVerificationSessionTest, PassesNoCrlsForAPolicyWithoutCrls)
     session->SetRevocationCheckPolicy(score::crypto::RevocationCheckPolicy::kOcspOnly);
 
     path_provider::PathValidationResult valid;
-    valid.result = score::crypto::CertVerifyResult::kValid;
+    valid.verdict = score::crypto::CertVerifyResult::kValid;
     m_log->next = valid;
     ASSERT_TRUE(session->Verify().has_value());
 
@@ -725,7 +794,7 @@ TEST_F(CertVerificationSessionTest, PassesACrlThatCarriesNoMetadata)
     session->SetRevocationCheckPolicy(score::crypto::RevocationCheckPolicy::kCrlOnly);
 
     path_provider::PathValidationResult valid;
-    valid.result = score::crypto::CertVerifyResult::kValid;
+    valid.verdict = score::crypto::CertVerifyResult::kValid;
     m_log->next = valid;
     ASSERT_TRUE(session->Verify().has_value());
 
@@ -752,7 +821,7 @@ TEST_F(CertVerificationSessionTest, PassesTheChainTerminationPolicyWithoutATrust
     ASSERT_TRUE(session->SetTrusted({m_root_node}).has_value());
 
     path_provider::PathValidationResult valid;
-    valid.result = score::crypto::CertVerifyResult::kValid;
+    valid.verdict = score::crypto::CertVerifyResult::kValid;
     m_log->next = valid;
 
     ASSERT_TRUE(session->Verify().has_value());
@@ -764,8 +833,9 @@ TEST_F(CertVerificationSessionTest, PassesTheChainTerminationPolicyWithoutATrust
     EXPECT_EQ(m_log->requests[1].chain_termination, score::crypto::ChainTerminationPolicy::kTrustStoreTerminated);
 }
 
-// Reset clears the inputs, so a verification after it is refused without reaching the validator.
-TEST_F(CertVerificationSessionTest, ResetClearsTheInputsAndReleasesTheTrustStore)
+// Reset clears the inputs and unbinds the trust store, so verifications after it are refused without reaching the
+// validator.
+TEST_F(CertVerificationSessionTest, ResetClearsTheInputs)
 {
     auto session = MakeSession();
     ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
@@ -774,55 +844,32 @@ TEST_F(CertVerificationSessionTest, ResetClearsTheInputsAndReleasesTheTrustStore
     session->Reset();
 
     // The leaf is gone, so the request cannot be built.
-    const auto verdict = session->Verify();
-    ASSERT_FALSE(verdict.has_value());
-    EXPECT_EQ(verdict.error(), Error::kInvalidArgument);
+    const auto without_leaf = session->Verify();
+    ASSERT_FALSE(without_leaf.has_value());
+    EXPECT_EQ(without_leaf.error(), Error::kInvalidArgument);
+
+    // With the leaf set again, the trust store is still unbound, so there is no trust anchor.
+    ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
+    const auto without_anchor = session->Verify();
+    ASSERT_FALSE(without_anchor.has_value());
+    EXPECT_EQ(without_anchor.error(), Error::kInvalidArgument);
     EXPECT_TRUE(m_log->requests.empty());
 }
 
-// Destroying the session releases its trust-store reference, so the store's cache is no longer kept warm.
+// Reset releases the session's trust-store reference while the session stays alive.
+TEST_F(CertVerificationSessionTest, ResetReleasesTheTrustStoreReference)
+{
+    ExpectReleaseEvictsTheAnchorCache([](std::unique_ptr<cert::CertVerificationSession>& session) {
+        session->Reset();
+    });
+}
+
+// Destroying the session releases its trust-store reference.
 TEST_F(CertVerificationSessionTest, DestroyingTheSessionReleasesItsTrustStoreReference)
 {
-    // While the session holds its reference, the store's cache is warm: a rotated member certificate is not
-    // seen. Destroying the session releases the reference and evicts the cache, so the next read reloads the
-    // rotated certificate from disk.
-    const auto store = m_trust_store_manager->GetStore(m_trust_store_handle);
-    ASSERT_NE(store, nullptr);
-    const auto member_path = m_dir / "exclusive.pem";
-
-    const auto updated = m_parser->ParseCertificate(m_updated_bytes.data(), m_updated_bytes.size(), FormatType::kPem);
-    ASSERT_TRUE(updated.has_value());
-    const std::string updated_subject{updated.value()->GetSubject()};
-
-    auto session = MakeSession();
-    ASSERT_TRUE(session->SetTrustStore(m_trust_store_node).has_value());
-
-    std::string initial_subject;
-    {
-        auto anchors = store->GetAnchors();
-        ASSERT_TRUE(anchors.has_value());
-        ASSERT_EQ(anchors->size(), 1U);
-        initial_subject = std::string{(*anchors)[0]->GetSubject()};
-    }
-    ASSERT_NE(initial_subject, updated_subject);
-
-    std::filesystem::copy_file(::tests::utility::TestVectorPath(kUpdatedVector),
-                               member_path,
-                               std::filesystem::copy_options::overwrite_existing);
-
-    {
-        auto anchors = store->GetAnchors();
-        ASSERT_TRUE(anchors.has_value());
-        ASSERT_EQ(anchors->size(), 1U);
-        EXPECT_EQ(std::string{(*anchors)[0]->GetSubject()}, initial_subject);
-    }
-
-    session.reset();
-
-    auto reloaded = store->GetAnchors();
-    ASSERT_TRUE(reloaded.has_value());
-    ASSERT_EQ(reloaded->size(), 1U);
-    EXPECT_EQ(std::string{(*reloaded)[0]->GetSubject()}, updated_subject);
+    ExpectReleaseEvictsTheAnchorCache([](std::unique_ptr<cert::CertVerificationSession>& session) {
+        session.reset();
+    });
 }
 
 // ---------------------------------------------------------------------------

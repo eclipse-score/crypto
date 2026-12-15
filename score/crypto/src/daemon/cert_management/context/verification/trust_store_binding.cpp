@@ -51,6 +51,7 @@ score::crypto::Expected<std::monostate, common::DaemonErrorCode> TrustStoreBindi
 
 void TrustStoreBinding::Release()
 {
+    // A handle is only held after Bind() succeeded, which requires a non-null manager.
     if (!m_handle.has_value())
     {
         return;

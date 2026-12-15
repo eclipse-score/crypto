@@ -412,7 +412,7 @@ TEST(OpenSslCertPathValidatorTest, ValidBasicChainValidatesToValid)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     ASSERT_EQ(outcome->chain.size(), 2U);
     EXPECT_EQ(outcome->chain[0], leaf);
     EXPECT_EQ(outcome->chain[1], root);
@@ -449,7 +449,7 @@ TEST(OpenSslCertPathValidatorTest, NoTrustAnchorsGivesNoRootFound)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kNoRootFound);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kNoRootFound);
     EXPECT_TRUE(outcome->chain.empty());
 }
 
@@ -468,7 +468,7 @@ TEST(OpenSslCertPathValidatorTest, SkippedNullAnchorDoesNotWithholdValidVerdict)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     ASSERT_EQ(outcome->chain.size(), 2U);
 }
 
@@ -506,7 +506,7 @@ TEST(OpenSslCertPathValidatorTest, DefiniteVerdictIsReportedDespiteSkippedAnchor
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kExpired);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kExpired);
     EXPECT_TRUE(outcome->chain.empty());
 }
 
@@ -530,7 +530,7 @@ TEST(OpenSslCertPathValidatorTest, IntermediateThatIsNotACaIsAConstraintViolatio
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kConstraintViolation);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kConstraintViolation);
     EXPECT_TRUE(outcome->chain.empty());
 }
 
@@ -557,7 +557,7 @@ TEST(OpenSslCertPathValidatorTest, ExceededPathLengthIsAConstraintViolation)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kConstraintViolation);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kConstraintViolation);
     EXPECT_TRUE(outcome->chain.empty());
 }
 
@@ -584,7 +584,7 @@ TEST(OpenSslCertPathValidatorTest, IssuerWithoutCertificateSigningUsageIsAConstr
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kConstraintViolation);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kConstraintViolation);
     EXPECT_TRUE(outcome->chain.empty());
 }
 
@@ -610,7 +610,7 @@ TEST(OpenSslCertPathValidatorTest, RevokedLeafIsReportedAsRevokedWithCrlSelected
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevoked);
     EXPECT_TRUE(outcome->chain.empty());
     EXPECT_EQ(outcome->selected_crl_metadata.size(), 1U);
 }
@@ -636,7 +636,7 @@ TEST(OpenSslCertPathValidatorTest, RevocationIsNotClearedUnderBestEffort)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevoked);
 }
 
 TEST(OpenSslCertPathValidatorTest, FreshRevocationIsNotOverriddenByAStaleEntryElsewhere)
@@ -676,7 +676,7 @@ TEST(OpenSslCertPathValidatorTest, FreshRevocationIsNotOverriddenByAStaleEntryEl
         const auto outcome = validator.Validate(request);
 
         ASSERT_TRUE(outcome.has_value());
-        EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
+        EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevoked);
     }
 }
 
@@ -724,7 +724,7 @@ TEST(OpenSslCertPathValidatorTest, ReportsOnlyTheCrlOfTheActualIssuerAmongSameNa
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     ASSERT_EQ(outcome->selected_crl_metadata.size(), 1U);
     EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, issuer_crl_this_update);
 }
@@ -768,7 +768,7 @@ TEST(OpenSslCertPathValidatorTest, StaleEntryInTheCrlOfAnotherIssuerKeyDoesNotAf
         const auto outcome = validator.Validate(request);
 
         ASSERT_TRUE(outcome.has_value());
-        EXPECT_EQ(outcome->result, CertVerifyResult::kValid) << static_cast<int>(coverage);
+        EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid) << static_cast<int>(coverage);
     }
 }
 
@@ -810,7 +810,7 @@ TEST(OpenSslCertPathValidatorTest, CrlFreshAtTheVerificationTimeIsUsedOverALater
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     ASSERT_FALSE(outcome->selected_crl_metadata.empty());
     EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, fresh_this_update);
 }
@@ -847,7 +847,7 @@ TEST(OpenSslCertPathValidatorTest, ReportsNoCrlForChecksAfterVerificationStopped
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevoked);
     ASSERT_EQ(outcome->selected_crl_metadata.size(), 1U);
     EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, leaf_crl_this_update);
 }
@@ -878,7 +878,7 @@ TEST(OpenSslCertPathValidatorTest, RevocationFromAStaleCrlIsUnavailable)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kRevocationStatusUnavailable);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevocationStatusUnavailable);
 }
 
 // The last DER byte lies in the CRL signature. The CRL still parses, but its signature no longer verifies, so
@@ -910,7 +910,7 @@ TEST(OpenSslCertPathValidatorTest, TamperedCrlIsNotAppliedAndFailsClosed)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kRevocationStatusUnavailable);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevocationStatusUnavailable);
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }
 
@@ -941,7 +941,7 @@ TEST(OpenSslCertPathValidatorTest, TamperedCrlIsIgnoredUnderBestEffort)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     EXPECT_EQ(outcome->chain.size(), 2U);
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }
@@ -988,7 +988,7 @@ TEST(OpenSslCertPathValidatorTest, MissingCrlIsUnavailableUnderFailClosed)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kRevocationStatusUnavailable);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevocationStatusUnavailable);
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }
 
@@ -1012,7 +1012,7 @@ TEST(OpenSslCertPathValidatorTest, MissingCrlIsIgnoredUnderBestEffort)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     EXPECT_EQ(outcome->chain.size(), 2U);
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }
@@ -1038,7 +1038,7 @@ TEST(OpenSslCertPathValidatorTest, LeafAsOnlyAnchorGivesChainIncomplete)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kChainIncomplete);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kChainIncomplete);
     EXPECT_TRUE(outcome->chain.empty());
 }
 
@@ -1063,7 +1063,7 @@ TEST(OpenSslCertPathValidatorTest, LeafAsOnlyAnchorValidatesWhenThePathMayEndAtA
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     ASSERT_EQ(outcome->chain.size(), 1U);
     EXPECT_EQ(outcome->chain[0], pair.leaf);
 }
@@ -1088,18 +1088,18 @@ TEST(OpenSslCertPathValidatorTest, VerdictFollowsTheRequestedVerificationTime)
     before.verification_time_epoch_s = std::min(pair.leaf->GetNotBefore(), pair.root->GetNotBefore()) - 1;
     const auto not_yet_valid = validator.Validate(before);
     ASSERT_TRUE(not_yet_valid.has_value());
-    EXPECT_EQ(not_yet_valid->result, CertVerifyResult::kNotYetValid);
+    EXPECT_EQ(not_yet_valid->verdict, CertVerifyResult::kNotYetValid);
 
     const auto valid = validator.Validate(BasicRequest(pair));
     ASSERT_TRUE(valid.has_value());
-    EXPECT_EQ(valid->result, CertVerifyResult::kValid);
+    EXPECT_EQ(valid->verdict, CertVerifyResult::kValid);
 
     // After both certificates have expired.
     PathValidationRequest after = BasicRequest(pair);
     after.verification_time_epoch_s = std::max(pair.leaf->GetNotAfter(), pair.root->GetNotAfter()) + 1;
     const auto expired = validator.Validate(after);
     ASSERT_TRUE(expired.has_value());
-    EXPECT_EQ(expired->result, CertVerifyResult::kExpired);
+    EXPECT_EQ(expired->verdict, CertVerifyResult::kExpired);
 }
 
 TEST(OpenSslCertPathValidatorTest, EachCertificateOnThePathIsCheckedForValidity)
@@ -1139,7 +1139,7 @@ TEST(OpenSslCertPathValidatorTest, EachCertificateOnThePathIsCheckedForValidity)
             const auto outcome = validator.Validate(request);
 
             ASSERT_TRUE(outcome.has_value());
-            EXPECT_EQ(outcome->result, test_case.expected);
+            EXPECT_EQ(outcome->verdict, test_case.expected);
             EXPECT_TRUE(outcome->chain.empty());
         }
     }
@@ -1167,6 +1167,6 @@ TEST(OpenSslCertPathValidatorTest, CrlIsNotConsultedWithoutARevocationSource)
     const auto outcome = validator.Validate(request);
 
     ASSERT_TRUE(outcome.has_value());
-    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    EXPECT_EQ(outcome->verdict, CertVerifyResult::kValid);
     EXPECT_TRUE(outcome->selected_crl_metadata.empty());
 }

@@ -12,7 +12,7 @@
  ********************************************************************************/
 
 /// @file cert_verification_context_impl_test.cpp
-/// @brief Verify() decoding of the verdict that the daemon reports.
+/// @brief Verify() decoding of the verdict that the daemon reports, and the resource type checks of the setters.
 
 #include "score/crypto/contexts/src/cert_verification_context_impl.hpp"
 
@@ -22,7 +22,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 
@@ -49,6 +51,7 @@ class FakeConnection final : public api::control_plane::IConnection
     Expected<proto::ControlResponse, CryptoErrorCode> SendRequest(proto::ControlRequest& request,
                                                                   std::chrono::milliseconds /*timeout*/) override
     {
+        ++request_count;
         proto::ControlResponse response{};
         if (!request.operations.empty())
         {
@@ -64,6 +67,7 @@ class FakeConnection final : public api::control_plane::IConnection
     }
 
     ResponseParameters parameters;
+    std::size_t request_count{0U};
 };
 
 class CertVerificationVerifyTest : public ::testing::Test
@@ -115,6 +119,50 @@ TEST_F(CertVerificationVerifyTest, RejectsAValueThatNamesNoVerdict)
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(*result.error(), static_cast<score::result::ErrorCode>(CryptoErrorCode::kOperationFailed));
     EXPECT_FALSE(context_.GetVerifiedChainCertificateCount().has_value());
+}
+
+constexpr CryptoResourceId kCertificate{1U, ResourceType::kCertificate};
+constexpr CryptoResourceId kCertSlot{2U, ResourceType::kCertSlot};
+constexpr CryptoResourceId kTrustStore{3U, ResourceType::kCertificateTrustStore};
+constexpr CryptoResourceId kKeySlot{4U, ResourceType::kKeySlot};
+
+using CertVerificationSetterTest = CertVerificationVerifyTest;
+
+// A resource of the wrong type is rejected as an invalid argument without a request to the daemon.
+TEST_F(CertVerificationSetterTest, RejectsAResourceOfTheWrongTypeWithoutARequest)
+{
+    // The second entry is not a certificate source, so the whole set is rejected.
+    const std::array<CryptoResourceId, 2U> mixed{kCertificate, kKeySlot};
+
+    for (const auto& result : {context_.SetCertificate(kKeySlot),
+                               context_.SetCertificate(kTrustStore),
+                               context_.SetCertificateChain(mixed),
+                               context_.SetTrustedCertificates(mixed),
+                               context_.SetUntrustedCertificates(mixed),
+                               context_.SetVerificationTrustStore(kCertificate),
+                               context_.SetVerificationTrustStore(kCertSlot)})
+    {
+        ASSERT_FALSE(result.has_value());
+        EXPECT_EQ(*result.error(), static_cast<score::result::ErrorCode>(CryptoErrorCode::kInvalidArgument));
+    }
+    EXPECT_EQ(connection_->request_count, 0U);
+}
+
+// Certificates and certificate slots are accepted as certificate inputs, and a trust store as the trust store.
+TEST_F(CertVerificationSetterTest, SendsARequestForResourcesOfTheExpectedType)
+{
+    const std::array<CryptoResourceId, 2U> sources{kCertificate, kCertSlot};
+
+    for (const auto& result : {context_.SetCertificate(kCertificate),
+                               context_.SetCertificate(kCertSlot),
+                               context_.SetCertificateChain(sources),
+                               context_.SetTrustedCertificates(sources),
+                               context_.SetUntrustedCertificates(sources),
+                               context_.SetVerificationTrustStore(kTrustStore)})
+    {
+        EXPECT_TRUE(result.has_value());
+    }
+    EXPECT_EQ(connection_->request_count, 6U);
 }
 
 }  // namespace

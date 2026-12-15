@@ -43,8 +43,6 @@ std::unordered_map<std::string, CertSptr> BuildFingerprintIndex(const CertSptr& 
         if (!certificate)
             return;
         const auto fingerprint = certificate->GetFingerprint();
-        if (fingerprint.empty())
-            return;
         index.emplace(std::string(reinterpret_cast<const char*>(fingerprint.data()), fingerprint.size()), certificate);
     };
 

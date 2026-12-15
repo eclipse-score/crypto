@@ -204,7 +204,7 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
     {
         // Without anchors no path can be established. That is a verdict, not an operation failure.
         score::mw::log::LogWarn() << kLogPrefix << "no trust anchors supplied";
-        outcome.result = CertVerifyResult::kNoRootFound;
+        outcome.verdict = CertVerifyResult::kNoRootFound;
         return outcome;
     }
 
@@ -331,7 +331,7 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
         return score::crypto::make_unexpected(Error::kCertificateParsingFailed);
     }
 
-    outcome.result = verdict;
+    outcome.verdict = verdict;
     if (verdict != CertVerifyResult::kValid)
         return outcome;
 
