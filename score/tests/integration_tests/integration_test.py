@@ -235,6 +235,18 @@ class TestCryptoDaemon:
             },
         )
 
+    def test_score_api_key_binding(self, target: Target, target_os: str, install_dir: str):
+        """Test SCORE key-binding failure paths and key-affinity provider selection."""
+        run_test_app(
+            target,
+            target_os,
+            Path(f"{install_dir}/bin/score_api_key_binding_test"),
+            env={
+                "LD_LIBRARY_PATH": f"{install_dir}/lib",
+                "TEST_VECTORS_DIR": f"{install_dir}/share/test_vectors",
+            },
+        )
+
     def test_score_api_key_import_export(
         self, target: Target, target_os: str, install_dir: str, openssl_backend: None
     ):
