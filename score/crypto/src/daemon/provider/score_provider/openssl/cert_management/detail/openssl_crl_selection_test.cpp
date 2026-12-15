@@ -23,6 +23,8 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <memory>
@@ -99,6 +101,32 @@ EvpPkeyPtr GenerateRsaKey()
     }
     EVP_PKEY_CTX_free(ctx);
     return EvpPkeyPtr{raw};
+}
+
+// Number of distinct shared keys; different slots hold different keys.
+constexpr std::size_t kSharedKeyCount{2U};
+
+// Returns a reference to the RSA-2048 key in @p slot, generated on first use and kept for the rest of the process.
+// Key generation dominates the run time, most of all on emulated targets, so the tests share the keys; each test still
+// builds its own certificates and CRLs.
+EvpPkeyPtr SharedRsaKey(std::size_t slot)
+{
+    // Not freed on purpose: the keys serve every test, and freeing them during static destruction could run after
+    // OpenSSL's own cleanup.
+    static std::array<EVP_PKEY*, kSharedKeyCount> keys{};
+    if (slot >= keys.size())
+    {
+        return {};
+    }
+    if (keys[slot] == nullptr)
+    {
+        keys[slot] = GenerateRsaKey().release();
+    }
+    if (keys[slot] == nullptr || EVP_PKEY_up_ref(keys[slot]) != 1)
+    {
+        return {};
+    }
+    return EvpPkeyPtr{keys[slot]};
 }
 
 // Self-signed CA certificate with subject and issuer CN=crl-selection-ca. A non-null @p key_usage adds a keyUsage
@@ -293,8 +321,8 @@ class OpenSslCrlSelectionTest : public ::testing::Test
   protected:
     void SetUp() override
     {
-        ca_key_ = GenerateRsaKey();
-        other_key_ = GenerateRsaKey();
+        ca_key_ = SharedRsaKey(0U);
+        other_key_ = SharedRsaKey(1U);
         ca_cert_ = MakeCaCert(ca_key_.get());
         ASSERT_NE(ca_key_.get(), nullptr);
         ASSERT_NE(other_key_.get(), nullptr);

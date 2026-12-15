@@ -153,6 +153,26 @@ EvpPkeyPtr GenerateRsaKey()
     return EvpPkeyPtr{key};
 }
 
+// Number of distinct shared keys; different slots hold different keys.
+constexpr std::size_t kSharedKeyCount{3U};
+
+// Returns a reference to the RSA-2048 key in @p slot, generated on first use and kept for the rest of the process.
+// Key generation dominates the run time, most of all on emulated targets, so the tests share the keys; each test still
+// builds its own certificates and CRLs.
+EvpPkeyPtr SharedRsaKey(std::size_t slot)
+{
+    // Not freed on purpose: the keys serve every test, and freeing them during static destruction could run after
+    // OpenSSL's own cleanup.
+    static std::array<EVP_PKEY*, kSharedKeyCount> keys{};
+    if (slot >= keys.size())
+        return {};
+    if (keys[slot] == nullptr)
+        keys[slot] = GenerateRsaKey().release();
+    if (keys[slot] == nullptr || EVP_PKEY_up_ref(keys[slot]) != 1)
+        return {};
+    return EvpPkeyPtr{keys[slot]};
+}
+
 // Adds the extension @p nid with the configuration @p value, resolved against @p issuer and @p subject or @p crl.
 bool AddExtension(X509* issuer, X509* subject, X509_CRL* crl, int nid, const char* value)
 {
@@ -356,9 +376,9 @@ GeneratedChain MakeChain(bool root_is_ca,
                          const ChainValidity& validity = {kCurrentValidity, kCurrentValidity, kCurrentValidity})
 {
     GeneratedChain chain;
-    chain.root_key = GenerateRsaKey();
-    chain.intermediate_key = GenerateRsaKey();
-    chain.leaf_key = GenerateRsaKey();
+    chain.root_key = SharedRsaKey(0U);
+    chain.intermediate_key = SharedRsaKey(1U);
+    chain.leaf_key = SharedRsaKey(2U);
     if (!chain.root_key || !chain.intermediate_key || !chain.leaf_key)
         return chain;
     chain.root = MakeCertificate("Generated Root CA",
@@ -715,9 +735,9 @@ TEST(OpenSslCertPathValidatorTest, ReportsOnlyTheCrlOfTheActualIssuerAmongSameNa
     RecordProperty("DerivationTechnique", "requirements-analysis");
 
     OpenSslCertParser parser{ProviderId{1U}};
-    const auto issuer_key = GenerateRsaKey();
-    const auto other_key = GenerateRsaKey();
-    const auto leaf_key = GenerateRsaKey();
+    const auto issuer_key = SharedRsaKey(0U);
+    const auto other_key = SharedRsaKey(1U);
+    const auto leaf_key = SharedRsaKey(2U);
     ASSERT_NE(issuer_key.get(), nullptr);
     ASSERT_NE(other_key.get(), nullptr);
     ASSERT_NE(leaf_key.get(), nullptr);
@@ -759,9 +779,9 @@ TEST(OpenSslCertPathValidatorTest, ReportsOnlyTheCrlOfTheActualIssuerAmongSameNa
 TEST(OpenSslCertPathValidatorTest, StaleEntryInTheCrlOfAnotherIssuerKeyDoesNotAffectTheVerdict)
 {
     OpenSslCertParser parser{ProviderId{1U}};
-    const auto issuer_key = GenerateRsaKey();
-    const auto other_key = GenerateRsaKey();
-    const auto leaf_key = GenerateRsaKey();
+    const auto issuer_key = SharedRsaKey(0U);
+    const auto other_key = SharedRsaKey(1U);
+    const auto leaf_key = SharedRsaKey(2U);
     ASSERT_NE(issuer_key.get(), nullptr);
     ASSERT_NE(other_key.get(), nullptr);
     ASSERT_NE(leaf_key.get(), nullptr);
