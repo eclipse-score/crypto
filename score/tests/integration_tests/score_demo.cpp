@@ -132,8 +132,8 @@ score::Result<std::monostate> ComputeMacWithProvider(
     print_colored("[Phase 2] Configure and Create MAC Context");
     print_colored("- Algorithm: HMAC-SHA256", Color::BrightCyan);
     print_colored("- With KeySlot: " + std::string{slot_name}, Color::BrightCyan);
-    print_colored("- With Provider: " +
-                      std::string(provider == ProviderType::kSoftware ? "OpenSSL (Software)" : "PKCS#11 (Hardware HSM)"),
+    print_colored("- With Provider: " + std::string(provider == ProviderType::kSoftware ? "OpenSSL (Software)"
+                                                                                        : "PKCS#11 (Hardware HSM)"),
                   Color::BrightCyan);
 
     // No need to select provider again.

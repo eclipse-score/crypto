@@ -52,8 +52,9 @@ class ICertParser
     /// @param bytes Address of the encoded certificate data.
     /// @param size Number of bytes available at @p bytes.
     /// @param format Encoding format of the certificate data.
-    /// @return An owning CertObject on success, or an error if the input cannot
-    ///         be parsed as one certificate.
+    /// @return An owning CertObject on success; kInvalidArgument if @p format is
+    ///         neither DER nor PEM; or another error if the input cannot be parsed
+    ///         as one certificate.
     [[nodiscard]] virtual score::crypto::Expected<std::shared_ptr<score::crypto::daemon::cert_management::CertObject>,
                                                   common::DaemonErrorCode>
     ParseCertificate(const std::uint8_t* bytes, std::size_t size, score::crypto::FormatType format) = 0;
@@ -69,8 +70,9 @@ class ICertParser
     /// @param bytes Address of the encoded certificate sequence.
     /// @param size Number of bytes available at @p bytes.
     /// @param format Encoding format of the sequence.
-    /// @return The decoded certificates in input order, or an error if the input
-    ///         is invalid or contains no certificates.
+    /// @return The decoded certificates in input order; kInvalidArgument if
+    ///         @p format is neither DER nor PEM; or another error if the input is
+    ///         invalid or contains no certificates.
     [[nodiscard]] virtual score::crypto::Expected<
         std::vector<std::shared_ptr<score::crypto::daemon::cert_management::CertObject>>,
         common::DaemonErrorCode>

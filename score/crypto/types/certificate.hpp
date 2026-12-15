@@ -173,11 +173,15 @@ enum class MemberKind : uint8_t
     kConditionalExternal = 2U  ///< External slot; disabled after unexpected content change.
 };
 
-/// @brief Effective availability state of a trust-store member at snapshot time.
+/// @brief Effective availability state of a trust-store member when it was read.
 ///
 /// Only kEnabled members are used as trust anchors. Every other status makes the
 /// member unavailable; kDisabled is administrative, while conditional-external
 /// statuses report the specific acceptance condition and take precedence.
+/// A status describes trust-store membership only: kEnabled does not state that
+/// the certificate is self-signed, a CA, or currently valid. Those are properties
+/// of the certificate, read through ICryptoContext::GetCertificateObject() with
+/// MemberInfo::slot_id.
 enum class MemberStatus : uint8_t
 {
     kEnabled = 0U,              ///< Active anchor for chain building.

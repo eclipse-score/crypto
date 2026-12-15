@@ -336,7 +336,7 @@ class CertManagementExecutorTest : public ::testing::Test
         ASSERT_TRUE(storage::KvDeploymentWriter{}.Write((m_dir / "target.kv").string(), target_descriptor).has_value());
 
         m_parser = std::make_shared<openssl_ns::OpenSslCertParser>(common::ProviderId{0U});
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
         ASSERT_TRUE(m_provider_manager->RegisterProvider(
             "OPENSSL", std::make_shared<TestParserProvider>(m_parser), common::CryptoProviderType::SOFTWARE));
         ASSERT_TRUE(m_provider_manager->Initialize());

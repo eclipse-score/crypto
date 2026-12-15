@@ -18,6 +18,7 @@
 #include "score/crypto/src/daemon/config/inc/config.hpp"
 #include "score/crypto/src/daemon/data_manager/data_manager.hpp"
 #include "score/crypto/src/daemon/data_manager/data_node_accessor.hpp"
+#include "score/crypto/src/daemon/key_management/core/key_management_authorization.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_handler.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_slot_handler.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/key_slot_config.hpp"
@@ -204,7 +205,7 @@ class BindAndAuthorizeTest : public ::testing::Test
         m_slot_handler = std::make_shared<StubSlotHandler>();
         m_provider = std::make_shared<StubProvider>(m_slot_handler);
 
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
         ASSERT_TRUE(m_provider_manager->RegisterProvider(
             std::string{kProviderName}, m_provider, common::CryptoProviderType::SOFTWARE));
         ASSERT_TRUE(m_provider_manager->Initialize());
@@ -293,6 +294,21 @@ class BindAndAuthorizeTest : public ::testing::Test
     data_manager::DataNodeId m_connection_node{0U};
     data_manager::DataNodeId m_context_node{0U};
 };
+
+TEST(KeyManagementAuthorizationTest, PublicKeyGrantDoesNotAllowSigning)
+{
+    using Permission = score::crypto::KeyOperationPermission;
+    km::ProviderKeyHandle handle{};
+    handle.material_kind = km::KeyMaterialKind::kPublicKey;
+    handle.public_key_permissions = Permission::kSign | Permission::kVerify;
+
+    EXPECT_FALSE(score::crypto::HasPermission(km::PermissionSetForOperation(handle, Permission::kSign),
+                                              Permission::kSign));
+    EXPECT_TRUE(score::crypto::HasPermission(km::PermissionSetForOperation(handle, Permission::kVerify),
+                                             Permission::kVerify));
+    EXPECT_FALSE(score::crypto::HasPermission(km::PermissionSetForExport(handle, score::crypto::FormatType::kDer),
+                                              Permission::kExport));
+}
 
 TEST_F(BindAndAuthorizeTest, AbsentPermissionIsRefusedBeforeTheKeyIsLoaded)
 {
@@ -404,7 +420,7 @@ class SlotOwnershipTest : public ::testing::Test
         m_late = std::make_shared<StubProvider>(m_late_handler);
         m_late->SetFailInit(true);
 
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
         ASSERT_TRUE(
             m_provider_manager->RegisterProvider("SW",
                                                  std::make_shared<StubProvider>(std::make_shared<StubSlotHandler>()),

@@ -15,6 +15,7 @@
 
 #include "score/crypto/src/daemon/cert_management/context/management/executor.hpp"
 
+#include "score/crypto/src/daemon/cert_management/context/crl_validation.hpp"
 #include "score/crypto/src/daemon/cert_management/core/cert_entry.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_management_operations.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_types.hpp"
@@ -90,27 +91,6 @@ common::ResponseParameters OkResponse()
     common::ResponseParameters out;
     out.push_back(static_cast<std::uint64_t>(0U));
     return out;
-}
-
-/// Validate CRL bytes against the issuer certificate and return the CRL with its parsed metadata attached.
-score::crypto::Expected<CrlData, Error> ValidateCrlAgainstIssuer(provider::cert_management::ICertParser& parser,
-                                                                 const CertObject& issuer,
-                                                                 score::crypto::span<const std::uint8_t> crl_bytes,
-                                                                 score::crypto::FormatType crl_format)
-{
-    CrlData crl;
-    crl.bytes.assign(crl_bytes.begin(), crl_bytes.end());
-    crl.format = crl_format;
-
-    const auto issuer_bytes = issuer.GetRawBytes();
-    auto metadata = parser.ValidateCrl(crl, issuer_bytes.data(), issuer_bytes.size(), issuer.GetFormat());
-    if (!metadata.has_value())
-    {
-        score::mw::log::LogError() << kLogPrefix << "CRL validation failed";
-        return score::crypto::make_unexpected(metadata.error());
-    }
-    crl.metadata = metadata.value();
-    return crl;
 }
 
 }  // namespace
@@ -377,36 +357,13 @@ Response CertManagementExecutor::HandleSave(const CertExecutionContext& ctx, com
     std::optional<CrlData> crl;
     if (with_crl)
     {
-        auto resolved = m_service->ResolveCrlData(ctx.client_id, cert_node.value());
+        auto resolved =
+            ResolveCrlIssuedBy(*m_service, *m_cert_parser, ctx.client_id, cert_node.value(), *certificate.value());
         if (!resolved.has_value())
         {
             return score::crypto::make_unexpected(resolved.error());
         }
-        if (resolved.value())
-        {
-            // A source slot may hold a CRL of a certificate that replaced the one being saved.
-            const auto& source = *resolved.value();
-            auto validated = ValidateCrlAgainstIssuer(
-                *m_cert_parser,
-                *certificate.value(),
-                score::crypto::span<const std::uint8_t>{source.bytes.data(), source.bytes.size()},
-                source.format);
-            if (validated.has_value())
-            {
-                crl = std::move(validated.value());
-            }
-            // A failure to perform the check, as opposed to a mismatch, fails the save.
-            else if (validated.error() == Error::kInternalError)
-            {
-                return score::crypto::make_unexpected(validated.error());
-            }
-            else
-            {
-                score::mw::log::LogInfo() << kLogPrefix
-                                          << "HandleSave: the CRL to propagate was not issued by the certificate; "
-                                             "saving the certificate without a CRL";
-            }
-        }
+        crl = std::move(resolved.value());
     }
 
     // The stored certificate's revision ties the propagated CRL to that certificate.

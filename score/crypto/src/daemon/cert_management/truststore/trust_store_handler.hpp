@@ -192,11 +192,12 @@ class TrustStoreHandler final : public ITrustStoreHandler
     /// @brief Store a CRL in the exclusive member slot @p slot.
     /// @param slot Exclusive member slot to write.
     /// @param crl  CRL to store.
+    /// @param certificate_revision Revision of the slot certificate the CRL was validated against.
     /// @return success, kInvalidResourceId (not a member), kUnsupportedOperation (member is not
-    ///         kExclusiveMutable), or a slot I/O error.
-    [[nodiscard]] score::crypto::Expected<std::monostate, common::DaemonErrorCode> StoreCrlForMember(
-        CertSlotHandle slot,
-        const CrlData& crl);
+    ///         kExclusiveMutable), kResourceBusy (the slot's certificate changed since
+    ///         @p certificate_revision), or a slot I/O error.
+    [[nodiscard]] score::crypto::Expected<std::monostate, common::DaemonErrorCode>
+    StoreCrlForMember(CertSlotHandle slot, const CrlData& crl, CertificateRevision certificate_revision);
 
     /// @brief Delete the CRL of the exclusive member slot @p slot.
     /// @param slot Exclusive member slot whose CRL is removed.

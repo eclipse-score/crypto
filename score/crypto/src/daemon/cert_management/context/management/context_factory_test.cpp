@@ -144,7 +144,7 @@ common::ContextCreationRequest MakeRequest(const common::ProviderTypePreference 
 TEST(CertManagementContextFactoryTest, NoProviderType_CreatesAHandler)
 {
     auto provider_manager =
-        std::make_shared<provider::ProviderManager>(score::crypto::daemon::config::ProviderInitConfig{});
+        std::make_shared<provider::ProviderManager>(score::crypto::daemon::config::ProviderRoutingPolicy{});
     ASSERT_TRUE(provider_manager->RegisterProvider(
         "CERT_PROVIDER", std::make_shared<FakeParserProvider>(), CryptoProviderType::SOFTWARE));
     ASSERT_TRUE(provider_manager->Initialize());

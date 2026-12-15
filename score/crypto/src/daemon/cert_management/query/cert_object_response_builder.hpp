@@ -82,15 +82,16 @@ BuildCertSlotInfoResponse(ICertSlotManager& mgr, CertSlotHandle slot, data_manag
 /// Phase 1 of the two-call trust-store query pattern: the caller first fetches
 /// just the member identities (no subject/issuer/serial resolution), then
 /// fetches each member's full detail individually via
-/// BuildTrustStoreMemberObjectResponse. Per-entry cost is a single uint64, so
-/// this stays within budget even for a trust store with many members.
+/// BuildTrustStoreMemberObjectResponse. Per-entry cost is a single uint64.
 ///
 /// Wire layout: [0] count N (uint64), then N entries of
 ///   [1+i] slot_node_id (uint64)
 ///
-/// Member count is configuration-driven and not bounded by this component, so
-/// this still returns kResponseTooLarge rather than an oversized payload in
-/// the case of an extremely large trust store.
+/// Member count is configuration-driven and not bounded by this component. A
+/// list over the payload budget returns kResponseTooLarge. The budget counts
+/// parameter contents, not their encoding, so a list within the budget can still
+/// exceed the transport frame when serialized; the client then receives
+/// kResponseTooLarge from the transport instead.
 ///
 /// @param slot_node_ids Resolved member slot node IDs.
 score::crypto::Expected<common::ResponseParameters, common::DaemonErrorCode> BuildTrustStoreMemberIdListResponse(
