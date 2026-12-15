@@ -292,6 +292,20 @@ Certificate Verification
    With ``RevocationCoveragePolicy::kBestEffort``, the Crypto component shall
    not fail a verification only because fresh revocation evidence is missing.
 
+.. comp_req:: Report a violated path constraint
+   :id: comp_req__crypto__cert_constraints
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   The Crypto component shall report ``kConstraintViolation`` for a path in
+   which a certificate violates its basic constraints, its key usage for
+   certificate signing, or the name or policy constraints of the path.
+
 .. comp_req:: Report the CRLs used
    :id: comp_req__crypto__cert_used_crls
    :version: 1

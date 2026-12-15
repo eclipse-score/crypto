@@ -132,6 +132,17 @@ cc_test(
 )
 
 cc_test(
+    name = "cert_verification_context_impl_test",
+    srcs = ["src/cert_verification_context_impl_test.cpp"],
+    deps = [
+        ":crypto_contexts_impl",
+        "//score/crypto/src/api/control_plane",
+        "//score/crypto/src/daemon/common",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "context_operation_error_code_test",
     srcs = ["src/context_operation_error_code_test.cpp"],
     deps = [

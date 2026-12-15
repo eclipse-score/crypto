@@ -39,9 +39,28 @@ std::optional<::score::crypto::CertVerifyResult> MapX509Error(int x509_err)
         case X509_V_ERR_CERT_UNTRUSTED:
             return R::kNoRootFound;
         case X509_V_ERR_CERT_SIGNATURE_FAILURE:
+        case X509_V_ERR_UNABLE_TO_DECRYPT_CERT_SIGNATURE:
             return R::kSignatureInvalid;
         case X509_V_ERR_INVALID_PURPOSE:
+        case X509_V_ERR_CERT_REJECTED:
+        case X509_V_ERR_KEYUSAGE_NO_DIGITAL_SIGNATURE:
             return R::kInvalidPurpose;
+        case X509_V_ERR_INVALID_CA:
+        case X509_V_ERR_INVALID_NON_CA:
+        case X509_V_ERR_PATH_LENGTH_EXCEEDED:
+        case X509_V_ERR_PROXY_PATH_LENGTH_EXCEEDED:
+        case X509_V_ERR_KEYUSAGE_NO_CERTSIGN:
+        case X509_V_ERR_PERMITTED_VIOLATION:
+        case X509_V_ERR_EXCLUDED_VIOLATION:
+        case X509_V_ERR_SUBTREE_MINMAX:
+        case X509_V_ERR_NO_EXPLICIT_POLICY:
+            return R::kConstraintViolation;
+        case X509_V_ERR_EE_KEY_TOO_SMALL:
+        case X509_V_ERR_CA_KEY_TOO_SMALL:
+        case X509_V_ERR_CA_MD_TOO_WEAK:
+            return R::kWeakAlgorithm;
+        // The CRL issuer may not sign CRLs, so the CRL is not usable revocation evidence.
+        case X509_V_ERR_KEYUSAGE_NO_CRL_SIGN:
         case X509_V_ERR_UNABLE_TO_GET_CRL:
         case X509_V_ERR_UNABLE_TO_GET_CRL_ISSUER:
         case X509_V_ERR_UNABLE_TO_DECRYPT_CRL_SIGNATURE:

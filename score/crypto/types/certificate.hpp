@@ -71,7 +71,14 @@ enum class CertVerifyResult : uint8_t
     /// @brief A certificate signature in the chain failed verification.
     kSignatureInvalid,
     /// @brief The certificate is not valid for the requested purpose.
-    kInvalidPurpose
+    kInvalidPurpose,
+    /// @brief A certificate in the path violates a path constraint.
+    ///
+    /// An issuer is not a CA or may not sign certificates, a path length or name constraint is exceeded, or a
+    /// required certificate policy is not met.
+    kConstraintViolation,
+    /// @brief A key or signature digest in the path is weaker than the verifier's security level allows.
+    kWeakAlgorithm
 };
 
 /// @brief Selects where a verified certificate chain is allowed to terminate.

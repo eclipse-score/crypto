@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -93,6 +94,29 @@ score::Result<std::monostate> SendVerificationRequest(score::crypto::api::contro
                                              MakeError(GetResponseError(validator), validator.getError())};
     }
     return std::monostate{};
+}
+
+/// Verdict named by the wire value @p value, or nothing when the value names none. Every enumerator is listed and
+/// there is no default, so the compiler's switch warning flags an enumerator this function does not accept.
+std::optional<CertVerifyResult> DecodeVerifyResult(const std::uint8_t value) noexcept
+{
+    const auto result = static_cast<CertVerifyResult>(value);
+    switch (result)
+    {
+        case CertVerifyResult::kValid:
+        case CertVerifyResult::kExpired:
+        case CertVerifyResult::kNotYetValid:
+        case CertVerifyResult::kRevoked:
+        case CertVerifyResult::kRevocationStatusUnavailable:
+        case CertVerifyResult::kNoRootFound:
+        case CertVerifyResult::kChainIncomplete:
+        case CertVerifyResult::kSignatureInvalid:
+        case CertVerifyResult::kInvalidPurpose:
+        case CertVerifyResult::kConstraintViolation:
+        case CertVerifyResult::kWeakAlgorithm:
+            return result;
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -359,13 +383,14 @@ score::Result<CertVerifyResult> CertVerificationContextImpl::Verify()
             MakeError(CryptoErrorCode::kOperationFailed, "CERT_VERIFY response missing certificate count")};
     }
 
-    if (result_res.value() > static_cast<std::uint8_t>(CertVerifyResult::kInvalidPurpose))
+    const auto decoded_result = DecodeVerifyResult(result_res.value());
+    if (!decoded_result.has_value())
     {
         return score::Result<CertVerifyResult>{
             score::unexpect, MakeError(CryptoErrorCode::kOperationFailed, "CERT_VERIFY returned an invalid result")};
     }
 
-    const auto verify_result = static_cast<CertVerifyResult>(result_res.value());
+    const CertVerifyResult verify_result = decoded_result.value();
     m_verify_result = verify_result;
     m_chain_count = count_res.value();
     return verify_result;

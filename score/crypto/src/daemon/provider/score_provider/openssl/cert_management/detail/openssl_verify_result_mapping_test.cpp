@@ -45,6 +45,41 @@ TEST(OpenSslVerifyResultMappingTest, VerificationDecisionsMapToCertVerifyResult)
     ExpectVerifyResult(X509_V_ERR_UNABLE_TO_GET_CRL, CertVerifyResult::kRevocationStatusUnavailable);
 }
 
+// A violated path constraint is a completed negative decision, not a failure to verify.
+TEST(OpenSslVerifyResultMappingTest, ConstraintFailuresMapToConstraintViolation)
+{
+    for (const int code : {X509_V_ERR_INVALID_CA,
+                           X509_V_ERR_INVALID_NON_CA,
+                           X509_V_ERR_PATH_LENGTH_EXCEEDED,
+                           X509_V_ERR_PROXY_PATH_LENGTH_EXCEEDED,
+                           X509_V_ERR_KEYUSAGE_NO_CERTSIGN,
+                           X509_V_ERR_PERMITTED_VIOLATION,
+                           X509_V_ERR_EXCLUDED_VIOLATION,
+                           X509_V_ERR_SUBTREE_MINMAX,
+                           X509_V_ERR_NO_EXPLICIT_POLICY})
+    {
+        ExpectVerifyResult(code, CertVerifyResult::kConstraintViolation);
+    }
+}
+
+// A key or digest below the security level is a completed negative decision.
+TEST(OpenSslVerifyResultMappingTest, WeakAlgorithmsMapToWeakAlgorithm)
+{
+    for (const int code : {X509_V_ERR_EE_KEY_TOO_SMALL, X509_V_ERR_CA_KEY_TOO_SMALL, X509_V_ERR_CA_MD_TOO_WEAK})
+    {
+        ExpectVerifyResult(code, CertVerifyResult::kWeakAlgorithm);
+    }
+}
+
+// Further completed decisions map to the existing purpose, signature and revocation verdicts.
+TEST(OpenSslVerifyResultMappingTest, FurtherDecisionsMapToExistingVerdicts)
+{
+    ExpectVerifyResult(X509_V_ERR_CERT_REJECTED, CertVerifyResult::kInvalidPurpose);
+    ExpectVerifyResult(X509_V_ERR_KEYUSAGE_NO_DIGITAL_SIGNATURE, CertVerifyResult::kInvalidPurpose);
+    ExpectVerifyResult(X509_V_ERR_UNABLE_TO_DECRYPT_CERT_SIGNATURE, CertVerifyResult::kSignatureInvalid);
+    ExpectVerifyResult(X509_V_ERR_KEYUSAGE_NO_CRL_SIGN, CertVerifyResult::kRevocationStatusUnavailable);
+}
+
 TEST(OpenSslVerifyResultMappingTest, NonOutcomeErrorsHaveNoVerifyResult)
 {
     EXPECT_FALSE(MapX509Error(X509_V_ERR_OUT_OF_MEM).has_value());

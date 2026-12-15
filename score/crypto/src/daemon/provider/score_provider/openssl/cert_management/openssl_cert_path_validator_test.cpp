@@ -28,6 +28,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -163,15 +164,20 @@ bool AddExtension(X509* issuer, X509* subject, X509_CRL* crl, int nid, const cha
                           : X509_add_ext(subject, extension.get(), -1) == 1;
 }
 
+// Extensions given as an OpenSSL NID and its configuration value, such as "critical,CA:TRUE,pathlen:0".
+using Extensions = std::vector<std::pair<int, const char*>>;
+
 // Certificate for @p subject_key named @p common_name, signed by @p issuer_key. A null @p issuer makes it self-signed.
 // A CA certificate carries basicConstraints CA:TRUE. Every certificate carries a subject key identifier, and an issued
-// one an authority key identifier, so issuers that share a name are told apart by key.
+// one an authority key identifier, so issuers that share a name are told apart by key. @p extensions are added as
+// given.
 X509Ptr MakeCertificate(const char* common_name,
                         long serial,
                         EVP_PKEY* subject_key,
                         X509* issuer,
                         EVP_PKEY* issuer_key,
-                        bool is_ca)
+                        bool is_ca,
+                        const Extensions& extensions = {})
 {
     X509Ptr certificate{X509_new()};
     if (!certificate)
@@ -198,6 +204,11 @@ X509Ptr MakeCertificate(const char* common_name,
             return {};
     }
     X509* signer = issuer == nullptr ? certificate.get() : issuer;
+    for (const auto& extension : extensions)
+    {
+        if (!AddExtension(signer, certificate.get(), nullptr, extension.first, extension.second))
+            return {};
+    }
     if (!AddExtension(signer, certificate.get(), nullptr, NID_subject_key_identifier, "hash"))
         return {};
     if (issuer != nullptr &&
@@ -295,7 +306,12 @@ struct GeneratedChain
     X509Ptr leaf;
 };
 
-GeneratedChain MakeChain()
+// Chain whose root and intermediate are CAs as @p root_is_ca and @p intermediate_is_ca state, with the extensions
+// given for each added.
+GeneratedChain MakeChain(bool root_is_ca,
+                         const Extensions& root_extensions,
+                         bool intermediate_is_ca,
+                         const Extensions& intermediate_extensions)
 {
     GeneratedChain chain;
     chain.root_key = GenerateRsaKey();
@@ -303,17 +319,28 @@ GeneratedChain MakeChain()
     chain.leaf_key = GenerateRsaKey();
     if (!chain.root_key || !chain.intermediate_key || !chain.leaf_key)
         return chain;
-    chain.root =
-        MakeCertificate("Generated Root CA", 1L, chain.root_key.get(), nullptr, chain.root_key.get(), /*is_ca=*/true);
+    chain.root = MakeCertificate(
+        "Generated Root CA", 1L, chain.root_key.get(), nullptr, chain.root_key.get(), root_is_ca, root_extensions);
     if (!chain.root)
         return chain;
-    chain.intermediate = MakeCertificate(
-        "Generated Intermediate CA", 2L, chain.intermediate_key.get(), chain.root.get(), chain.root_key.get(), true);
+    chain.intermediate = MakeCertificate("Generated Intermediate CA",
+                                         2L,
+                                         chain.intermediate_key.get(),
+                                         chain.root.get(),
+                                         chain.root_key.get(),
+                                         intermediate_is_ca,
+                                         intermediate_extensions);
     if (!chain.intermediate)
         return chain;
     chain.leaf = MakeCertificate(
         "Generated Leaf", 3L, chain.leaf_key.get(), chain.intermediate.get(), chain.intermediate_key.get(), false);
     return chain;
+}
+
+// Chain whose root and intermediate are CAs without further constraints.
+GeneratedChain MakeChain()
+{
+    return MakeChain(/*root_is_ca=*/true, {}, /*intermediate_is_ca=*/true, {});
 }
 
 // Request for the generated leaf, with the intermediate as an untrusted certificate and the root as the anchor.
@@ -450,6 +477,84 @@ TEST(OpenSslCertPathValidatorTest, DefiniteVerdictIsReportedDespiteSkippedAnchor
 
     ASSERT_TRUE(outcome.has_value());
     EXPECT_EQ(outcome->result, CertVerifyResult::kExpired);
+    EXPECT_TRUE(outcome->chain.empty());
+}
+
+TEST(OpenSslCertPathValidatorTest, IntermediateThatIsNotACaIsAConstraintViolation)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_constraints, comp_req__crypto__cert_verify_result");
+    RecordProperty("Description",
+                   "A path whose intermediate carries no basicConstraints CA:TRUE completes with "
+                   "kConstraintViolation.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain(/*root_is_ca=*/true, {}, /*intermediate_is_ca=*/false, {});
+    ASSERT_NE(chain.leaf.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_check = RevocationCheckPolicy::kNone;
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kConstraintViolation);
+    EXPECT_TRUE(outcome->chain.empty());
+}
+
+TEST(OpenSslCertPathValidatorTest, ExceededPathLengthIsAConstraintViolation)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_constraints, comp_req__crypto__cert_verify_result");
+    RecordProperty("Description",
+                   "A path in which a root limited to path length 0 issues an intermediate CA completes with "
+                   "kConstraintViolation.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain(/*root_is_ca=*/false,
+                                 {{NID_basic_constraints, "critical,CA:TRUE,pathlen:0"}},
+                                 /*intermediate_is_ca=*/true,
+                                 {});
+    ASSERT_NE(chain.leaf.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_check = RevocationCheckPolicy::kNone;
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kConstraintViolation);
+    EXPECT_TRUE(outcome->chain.empty());
+}
+
+TEST(OpenSslCertPathValidatorTest, IssuerWithoutCertificateSigningUsageIsAConstraintViolation)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_constraints, comp_req__crypto__cert_verify_result");
+    RecordProperty("Description",
+                   "A path whose intermediate CA has a key usage without keyCertSign completes with "
+                   "kConstraintViolation.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain(/*root_is_ca=*/true,
+                                 {},
+                                 /*intermediate_is_ca=*/true,
+                                 {{NID_key_usage, "critical,digitalSignature"}});
+    ASSERT_NE(chain.leaf.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_check = RevocationCheckPolicy::kNone;
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kConstraintViolation);
     EXPECT_TRUE(outcome->chain.empty());
 }
 
