@@ -17,7 +17,7 @@ Certificate Management Detailed Design
 
 .. document:: Certificate Management Detailed Design
    :id: doc__crypto_cert_management_detailed_design
-   :version: 1
+   :version: 2
    :status: valid
    :safety: QM
    :security: YES

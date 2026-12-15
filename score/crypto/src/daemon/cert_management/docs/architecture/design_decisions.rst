@@ -22,7 +22,7 @@ Trust Stores Reference Certificate Slots, Not Raw Paths
 
 .. dec_rec:: Trust Stores Reference Certificate Slots, Not Raw Paths
    :id: dec_rec__crypto_cert_mgmt__ts_ref_slots
-   :version: 1
+   :version: 2
    :status: accepted
    :context: doc__crypto_cert_management_architecture
    :decision: Trust-store membership is expressed as typed references to named certificate slots, never as raw filesystem paths or inline certificate bytes. The slot is the indirection point for loading, caching, and change notification.
