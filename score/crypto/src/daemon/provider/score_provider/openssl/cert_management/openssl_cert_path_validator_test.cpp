@@ -23,6 +23,8 @@
 #include <openssl/x509v3.h>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <iterator>
@@ -167,25 +169,36 @@ bool AddExtension(X509* issuer, X509* subject, X509_CRL* crl, int nid, const cha
 // Extensions given as an OpenSSL NID and its configuration value, such as "critical,CA:TRUE,pathlen:0".
 using Extensions = std::vector<std::pair<int, const char*>>;
 
+// Validity period of a generated certificate, in seconds since the Unix epoch.
+struct Validity
+{
+    std::int64_t not_before;
+    std::int64_t not_after;
+};
+
+// A validity period that contains kChainTime.
+constexpr Validity kCurrentValidity{kChainTime - kOneYear, kChainTime + kOneYear};
+
 // Certificate for @p subject_key named @p common_name, signed by @p issuer_key. A null @p issuer makes it self-signed.
 // A CA certificate carries basicConstraints CA:TRUE. Every certificate carries a subject key identifier, and an issued
 // one an authority key identifier, so issuers that share a name are told apart by key. @p extensions are added as
-// given.
+// given, and the certificate is valid for @p validity.
 X509Ptr MakeCertificate(const char* common_name,
                         long serial,
                         EVP_PKEY* subject_key,
                         X509* issuer,
                         EVP_PKEY* issuer_key,
                         bool is_ca,
-                        const Extensions& extensions = {})
+                        const Extensions& extensions = {},
+                        const Validity& validity = kCurrentValidity)
 {
     X509Ptr certificate{X509_new()};
     if (!certificate)
         return {};
     X509_set_version(certificate.get(), 2);  // 2 = X.509 v3 in OpenSSL's enum
     ASN1_INTEGER_set(X509_get_serialNumber(certificate.get()), serial);
-    ASN1_TIME_set(X509_getm_notBefore(certificate.get()), static_cast<time_t>(kChainTime - kOneYear));
-    ASN1_TIME_set(X509_getm_notAfter(certificate.get()), static_cast<time_t>(kChainTime + kOneYear));
+    ASN1_TIME_set(X509_getm_notBefore(certificate.get()), static_cast<time_t>(validity.not_before));
+    ASN1_TIME_set(X509_getm_notAfter(certificate.get()), static_cast<time_t>(validity.not_after));
     X509_set_pubkey(certificate.get(), subject_key);
 
     X509_NAME* subject = X509_get_subject_name(certificate.get());
@@ -306,12 +319,16 @@ struct GeneratedChain
     X509Ptr leaf;
 };
 
+// Validity periods of a generated chain, leaf first.
+using ChainValidity = std::array<Validity, 3U>;
+
 // Chain whose root and intermediate are CAs as @p root_is_ca and @p intermediate_is_ca state, with the extensions
-// given for each added.
+// given for each added. Each certificate is valid for its entry in @p validity, leaf first.
 GeneratedChain MakeChain(bool root_is_ca,
                          const Extensions& root_extensions,
                          bool intermediate_is_ca,
-                         const Extensions& intermediate_extensions)
+                         const Extensions& intermediate_extensions,
+                         const ChainValidity& validity = {kCurrentValidity, kCurrentValidity, kCurrentValidity})
 {
     GeneratedChain chain;
     chain.root_key = GenerateRsaKey();
@@ -319,8 +336,14 @@ GeneratedChain MakeChain(bool root_is_ca,
     chain.leaf_key = GenerateRsaKey();
     if (!chain.root_key || !chain.intermediate_key || !chain.leaf_key)
         return chain;
-    chain.root = MakeCertificate(
-        "Generated Root CA", 1L, chain.root_key.get(), nullptr, chain.root_key.get(), root_is_ca, root_extensions);
+    chain.root = MakeCertificate("Generated Root CA",
+                                 1L,
+                                 chain.root_key.get(),
+                                 nullptr,
+                                 chain.root_key.get(),
+                                 root_is_ca,
+                                 root_extensions,
+                                 validity[2]);
     if (!chain.root)
         return chain;
     chain.intermediate = MakeCertificate("Generated Intermediate CA",
@@ -329,11 +352,18 @@ GeneratedChain MakeChain(bool root_is_ca,
                                          chain.root.get(),
                                          chain.root_key.get(),
                                          intermediate_is_ca,
-                                         intermediate_extensions);
+                                         intermediate_extensions,
+                                         validity[1]);
     if (!chain.intermediate)
         return chain;
-    chain.leaf = MakeCertificate(
-        "Generated Leaf", 3L, chain.leaf_key.get(), chain.intermediate.get(), chain.intermediate_key.get(), false);
+    chain.leaf = MakeCertificate("Generated Leaf",
+                                 3L,
+                                 chain.leaf_key.get(),
+                                 chain.intermediate.get(),
+                                 chain.intermediate_key.get(),
+                                 false,
+                                 {},
+                                 validity[0]);
     return chain;
 }
 
@@ -1027,6 +1057,49 @@ TEST(OpenSslCertPathValidatorTest, VerdictFollowsTheRequestedVerificationTime)
     const auto expired = validator.Validate(after);
     ASSERT_TRUE(expired.has_value());
     EXPECT_EQ(expired->result, CertVerifyResult::kExpired);
+}
+
+TEST(OpenSslCertPathValidatorTest, EachCertificateOnThePathIsCheckedForValidity)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_time, comp_req__crypto__cert_verify_result");
+    RecordProperty("Description",
+                   "A path in which only the leaf, only the intermediate or only the root is outside its validity at "
+                   "the requested verification time completes with kNotYetValid before and kExpired after that "
+                   "certificate's validity.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    struct Case
+    {
+        Validity validity;
+        CertVerifyResult expected;
+    };
+    const std::array<Case, 2U> cases{{{{kChainTime + kOneDay, kChainTime + kOneYear}, CertVerifyResult::kNotYetValid},
+                                      {{kChainTime - kOneYear, kChainTime - kOneDay}, CertVerifyResult::kExpired}}};
+    const std::array<const char*, 3U> positions{"leaf", "intermediate", "root"};
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    OpenSslCertPathValidator validator;
+    for (std::size_t position = 0U; position < positions.size(); ++position)
+    {
+        for (const auto& test_case : cases)
+        {
+            SCOPED_TRACE(std::string{positions[position]} + " " + std::to_string(static_cast<int>(test_case.expected)));
+            ChainValidity validity{kCurrentValidity, kCurrentValidity, kCurrentValidity};
+            validity[position] = test_case.validity;
+            const auto chain = MakeChain(/*root_is_ca=*/true, {}, /*intermediate_is_ca=*/true, {}, validity);
+            ASSERT_NE(chain.leaf.get(), nullptr);
+
+            PathValidationRequest request = ChainRequest(parser, chain);
+            request.revocation_check = RevocationCheckPolicy::kNone;
+
+            const auto outcome = validator.Validate(request);
+
+            ASSERT_TRUE(outcome.has_value());
+            EXPECT_EQ(outcome->result, test_case.expected);
+            EXPECT_TRUE(outcome->chain.empty());
+        }
+    }
 }
 
 TEST(OpenSslCertPathValidatorTest, CrlIsNotConsultedWithoutARevocationSource)

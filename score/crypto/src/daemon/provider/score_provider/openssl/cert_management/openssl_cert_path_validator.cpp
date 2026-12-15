@@ -56,7 +56,8 @@ using openssl_detail::UniqueX509;
 using openssl_detail::UniqueX509Store;
 using openssl_detail::UniqueX509StoreCtx;
 
-// Returns nullptr if the store cannot be allocated; unparseable anchors are left out and counted in skipped.
+// Returns nullptr if the store cannot be allocated or configured; unparseable anchors are left out and counted in
+// skipped.
 UniqueX509Store BuildTrustStore(const PathValidationRequest& request, std::size_t& skipped)
 {
     UniqueX509Store store{X509_STORE_new()};
@@ -65,8 +66,12 @@ UniqueX509Store BuildTrustStore(const PathValidationRequest& request, std::size_
 
     // Partial-chain validation lets a trust anchor terminate a path below its own issuer. It is enabled only for
     // kTrustStoreTerminated; kRootRequired paths must end at a self-signed certificate.
-    if (request.chain_termination == ChainTermination::kTrustStoreTerminated)
-        X509_STORE_set_flags(store.get(), X509_V_FLAG_PARTIAL_CHAIN);
+    if (request.chain_termination == ChainTermination::kTrustStoreTerminated &&
+        X509_STORE_set_flags(store.get(), X509_V_FLAG_PARTIAL_CHAIN) != 1)
+    {
+        score::mw::log::LogError() << kLogPrefix << "partial-chain validation could not be enabled";
+        return nullptr;
+    }
 
     for (const auto& anchor : request.trust_anchors)
     {
@@ -144,7 +149,12 @@ score::crypto::Expected<std::vector<ParsedCrl>, Error> ConfigureCrlChecks(
         }
         applied.push_back(std::move(crl));
     }
-    X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
+    // Without these flags the CRLs would stay unused and revocation would be skipped, so a failure is an error.
+    if (X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL) != 1)
+    {
+        score::mw::log::LogError() << kLogPrefix << "CRL checking could not be enabled";
+        return score::crypto::make_unexpected(Error::kInternalError);
+    }
     // Each certificate-against-CRL check runs through RecordCrlUse, which records the CRL and then runs the built-in
     // check, so only CRLs actually used are reported.
     X509_STORE_set_cert_crl(store, openssl_detail::RecordCrlUse);
@@ -209,7 +219,7 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
     UniqueX509Store store = BuildTrustStore(request, skipped_inputs);
     if (!store)
     {
-        score::mw::log::LogError() << kLogPrefix << "X509_STORE_new failed";
+        score::mw::log::LogError() << kLogPrefix << "the trust store could not be created";
         return score::crypto::make_unexpected(Error::kInternalError);
     }
 

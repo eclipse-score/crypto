@@ -682,6 +682,29 @@ TEST_F(CertVerificationSessionTest, PassesNoCrlsWhenNoRevocationSourceIsSelected
     EXPECT_TRUE(m_log->requests.front().crls.empty());
 }
 
+TEST_F(CertVerificationSessionTest, PassesNoCrlsForAPolicyWithoutCrls)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_crls");
+    RecordProperty("Description",
+                   "With a revocation check policy that does not use CRLs, no CRL is passed to the validator, although "
+                   "the store member holds one.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    auto session = MakeSession();
+    ASSERT_TRUE(session->SetLeaf(m_leaf_node).has_value());
+    ASSERT_TRUE(session->SetTrustStore(m_trust_store_node).has_value());
+    session->SetRevocationCheckPolicy(score::crypto::RevocationCheckPolicy::kOcspOnly);
+
+    path_provider::PathValidationResult valid;
+    valid.result = score::crypto::CertVerifyResult::kValid;
+    m_log->next = valid;
+    ASSERT_TRUE(session->Verify().has_value());
+
+    ASSERT_EQ(m_log->requests.size(), 1U);
+    EXPECT_TRUE(m_log->requests.front().crls.empty());
+}
+
 TEST_F(CertVerificationSessionTest, PassesACrlThatCarriesNoMetadata)
 {
     RecordProperty("PartiallyVerifies", "comp_req__crypto_cert_mgmt__verif_crls");

@@ -64,6 +64,22 @@ void AppendCrl(std::vector<CrlData::Sptrc>& crls, const CrlData::Sptrc& crl)
     }
 }
 
+/// Whether @p policy consults CRLs. Every policy is listed and there is no default, so the compiler's switch warning
+/// flags a policy this function does not classify.
+bool UsesCrls(const score::crypto::RevocationCheckPolicy policy) noexcept
+{
+    switch (policy)
+    {
+        case score::crypto::RevocationCheckPolicy::kCrlOnly:
+        case score::crypto::RevocationCheckPolicy::kOcspWithCrlFallback:
+            return true;
+        case score::crypto::RevocationCheckPolicy::kNone:
+        case score::crypto::RevocationCheckPolicy::kOcspOnly:
+            return false;
+    }
+    return false;
+}
+
 }  // namespace
 
 VerificationRequestBuilder::VerificationRequestBuilder(CertManagementService::Sptr service,
@@ -143,7 +159,7 @@ VerificationRequestBuilder::Build(const Inputs& inputs, std::optional<TrustStore
     request.revocation_coverage = inputs.revocation_coverage;
     request.verification_time_epoch_s = inputs.verification_time_epoch_s;
 
-    if (inputs.revocation_check != score::crypto::RevocationCheckPolicy::kNone)
+    if (UsesCrls(inputs.revocation_check))
     {
         std::vector<data_manager::DataNodeId> nodes;
         nodes.push_back(inputs.leaf->node_id);

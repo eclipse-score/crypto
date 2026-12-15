@@ -212,9 +212,9 @@ Functional requirements
    :status: valid
    :satisfied_by: comp__crypto_cert_management
 
-   When a revocation source is selected, the component shall pass the CRLs
-   held for the input certificates and for the members of the bound trust
-   store.
+   When the selected revocation check policy uses CRLs, the component shall
+   pass the CRLs held for the input certificates and for the members of the
+   bound trust store.
 
 .. comp_req:: Refuse a verification without a certificate
    :id: comp_req__crypto_cert_mgmt__verif_no_leaf
