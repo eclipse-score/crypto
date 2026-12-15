@@ -292,6 +292,20 @@ Certificate Verification
    With ``RevocationCoveragePolicy::kBestEffort``, the Crypto component shall
    not fail a verification only because fresh revocation evidence is missing.
 
+.. comp_req:: Report the CRLs used
+   :id: comp_req__crypto__cert_used_crls
+   :version: 1
+   :reqtype: Functional
+   :derived_from: feat_req__crypto__cert_management
+   :security: YES
+   :safety: QM
+   :status: valid
+   :satisfied_by: comp__crypto
+
+   With ``VerificationEvidenceMode::kChainAndCrl``, the Crypto component shall
+   report the metadata of exactly the CRLs that a certificate of the path was
+   checked against, in the order of use.
+
 Hash Context Lifecycle
 ======================
 

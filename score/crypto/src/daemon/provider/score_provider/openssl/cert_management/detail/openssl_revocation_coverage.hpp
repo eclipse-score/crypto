@@ -25,13 +25,17 @@
 namespace score::crypto::daemon::provider::openssl::detail
 {
 
-/// Per-verification state shared with VerifyCrlCoverageCallback via X509_STORE_CTX app data.
+/// Per-verification state shared with VerifyCrlCoverageCallback and RecordCrlUse via X509_STORE_CTX app data.
 struct RevocationCoverageState
 {
     bool best_effort{false};
     /// The CRL that revoked a certificate on the path, recorded by the callback; null when none did. OpenSSL clears
     /// its current CRL once a check ends, so it is recorded while the revocation is reported.
     const X509_CRL* revoking_crl{nullptr};
+    /// The context's original certificate-against-CRL check, which RecordCrlUse() calls.
+    X509_STORE_CTX_cert_crl_fn default_cert_crl{nullptr};
+    /// The CRLs that a certificate was checked against, in the order of first use, each once.
+    std::vector<const X509_CRL*> used_crls;
 };
 
 /// @brief X509_STORE_CTX verify callback implementing the revocation coverage policy.
@@ -46,6 +50,26 @@ struct RevocationCoverageState
 /// @param ctx Verification context; its app data must be a RevocationCoverageState or null.
 /// @return 1 to continue verification, 0 to fail it.
 int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx);
+
+/// @brief Returns OpenSSL's built-in certificate-against-CRL check.
+///
+/// OpenSSL does not export the built-in check. A verification context initialized with a store that sets no check
+/// receives it, so it is read from such a context with X509_STORE_CTX_get_cert_crl().
+///
+/// @return The built-in check; null if the context cannot be created or the check read is RecordCrlUse() itself.
+X509_STORE_CTX_cert_crl_fn DefaultCertCrlCheck();
+
+/// @brief Certificate-against-CRL check that records the CRLs used.
+///
+/// Installed on the store with X509_STORE_set_cert_crl(); OpenSSL has no setter on the context. OpenSSL calls it for
+/// each certificate it checks against a chosen CRL. It adds @p crl to RevocationCoverageState::used_crls and then runs
+/// RevocationCoverageState::default_cert_crl, the check from DefaultCertCrlCheck().
+///
+/// @param ctx Verification context; its app data must be a RevocationCoverageState with default_cert_crl set.
+/// @param crl CRL the certificate is checked against.
+/// @param certificate Certificate being checked.
+/// @return The result of the default check; 0 with X509_V_ERR_UNSPECIFIED when the state is missing.
+int RecordCrlUse(X509_STORE_CTX* ctx, X509_CRL* crl, X509* certificate);
 
 /// @brief Tells whether a reported revocation rests on stale evidence.
 ///

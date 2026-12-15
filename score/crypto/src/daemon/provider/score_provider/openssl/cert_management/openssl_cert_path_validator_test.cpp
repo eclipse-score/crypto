@@ -150,8 +150,22 @@ EvpPkeyPtr GenerateRsaKey()
     return EvpPkeyPtr{key};
 }
 
+// Adds the extension @p nid with the configuration @p value, resolved against @p issuer and @p subject or @p crl.
+bool AddExtension(X509* issuer, X509* subject, X509_CRL* crl, int nid, const char* value)
+{
+    X509V3_CTX v3{};
+    X509V3_set_ctx(&v3, issuer, subject, nullptr, crl, 0);
+    std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> extension{
+        X509V3_EXT_conf_nid(nullptr, &v3, nid, value), &X509_EXTENSION_free};
+    if (!extension)
+        return false;
+    return crl != nullptr ? X509_CRL_add_ext(crl, extension.get(), -1) == 1
+                          : X509_add_ext(subject, extension.get(), -1) == 1;
+}
+
 // Certificate for @p subject_key named @p common_name, signed by @p issuer_key. A null @p issuer makes it self-signed.
-// A CA certificate carries basicConstraints CA:TRUE.
+// A CA certificate carries basicConstraints CA:TRUE. Every certificate carries a subject key identifier, and an issued
+// one an authority key identifier, so issuers that share a name are told apart by key.
 X509Ptr MakeCertificate(const char* common_name,
                         long serial,
                         EVP_PKEY* subject_key,
@@ -183,13 +197,19 @@ X509Ptr MakeCertificate(const char* common_name,
         if (X509_add1_ext_i2d(certificate.get(), NID_basic_constraints, constraints.get(), 1, 0) != 1)
             return {};
     }
+    X509* signer = issuer == nullptr ? certificate.get() : issuer;
+    if (!AddExtension(signer, certificate.get(), nullptr, NID_subject_key_identifier, "hash"))
+        return {};
+    if (issuer != nullptr &&
+        !AddExtension(signer, certificate.get(), nullptr, NID_authority_key_identifier, "keyid:always"))
+        return {};
     if (X509_sign(certificate.get(), issuer_key, EVP_sha256()) <= 0)
         return {};
     return certificate;
 }
 
 // CRL of @p issuer, valid from @p this_update to @p next_update, that lists @p revoked. A null @p revoked gives an
-// empty CRL.
+// empty CRL. The CRL carries the issuer's key identifier.
 X509CrlPtr MakeRevokingCrl(X509* issuer,
                            EVP_PKEY* issuer_key,
                            std::int64_t this_update,
@@ -225,6 +245,8 @@ X509CrlPtr MakeRevokingCrl(X509* issuer,
         }
         X509_CRL_sort(crl.get());
     }
+    if (!AddExtension(issuer, nullptr, crl.get(), NID_authority_key_identifier, "keyid:always"))
+        return {};
     if (X509_CRL_sign(crl.get(), issuer_key, EVP_sha256()) <= 0)
         return {};
     return crl;
@@ -521,6 +543,92 @@ TEST(OpenSslCertPathValidatorTest, FreshRevocationIsNotOverriddenByAStaleEntryEl
         ASSERT_TRUE(outcome.has_value());
         EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
     }
+}
+
+TEST(OpenSslCertPathValidatorTest, ReportsOnlyTheCrlOfTheActualIssuerAmongSameNamedIssuers)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_used_crls");
+    RecordProperty("Description",
+                   "With two trusted roots of the same name and different keys, each with a CRL, only the CRL of the "
+                   "root that issued the leaf is reported.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto issuer_key = GenerateRsaKey();
+    const auto other_key = GenerateRsaKey();
+    const auto leaf_key = GenerateRsaKey();
+    ASSERT_NE(issuer_key.get(), nullptr);
+    ASSERT_NE(other_key.get(), nullptr);
+    ASSERT_NE(leaf_key.get(), nullptr);
+    const auto issuer = MakeCertificate("Shared Root CA", 1L, issuer_key.get(), nullptr, issuer_key.get(), true);
+    const auto other = MakeCertificate("Shared Root CA", 2L, other_key.get(), nullptr, other_key.get(), true);
+    ASSERT_NE(issuer.get(), nullptr);
+    ASSERT_NE(other.get(), nullptr);
+    const auto leaf = MakeCertificate("Generated Leaf", 3L, leaf_key.get(), issuer.get(), issuer_key.get(), false);
+    ASSERT_NE(leaf.get(), nullptr);
+
+    // The CRLs differ in thisUpdate, which identifies the reported one.
+    const std::int64_t issuer_crl_this_update = kChainTime - kOneDay;
+    const auto issuer_crl =
+        MakeRevokingCrl(issuer.get(), issuer_key.get(), issuer_crl_this_update, kChainTime + kOneDay, nullptr);
+    const auto other_crl =
+        MakeRevokingCrl(other.get(), other_key.get(), kChainTime - 2 * kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(issuer_crl.get(), nullptr);
+    ASSERT_NE(other_crl.get(), nullptr);
+
+    PathValidationRequest request;
+    request.leaf = ParseDer(parser, leaf.get());
+    request.trust_anchors = {ParseDer(parser, other.get()), ParseDer(parser, issuer.get())};
+    request.verification_time_epoch_s = kChainTime;
+    request.revocation_check = RevocationCheckPolicy::kCrlOnly;
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(other_crl.get())), MakeDerCrl(CrlToDer(issuer_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kValid);
+    ASSERT_EQ(outcome->selected_crl_metadata.size(), 1U);
+    EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, issuer_crl_this_update);
+}
+
+TEST(OpenSslCertPathValidatorTest, ReportsNoCrlForChecksAfterVerificationStopped)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_used_crls");
+    RecordProperty("Description",
+                   "When the leaf is revoked, verification stops, and only the CRL that revoked the leaf is reported; "
+                   "the CRL of the root, which would cover the intermediate, is not.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+
+    const std::int64_t leaf_crl_this_update = kChainTime - kOneDay;
+    const auto leaf_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                          chain.intermediate_key.get(),
+                                          leaf_crl_this_update,
+                                          kChainTime + kOneDay,
+                                          chain.leaf.get());
+    const auto root_crl = MakeRevokingCrl(
+        chain.root.get(), chain.root_key.get(), kChainTime - 2 * kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(leaf_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+
+    PathValidationRequest request = ChainRequest(parser, chain);
+    request.revocation_coverage = RevocationCoveragePolicy::kFailClosed;
+    request.crls = {MakeDerCrl(CrlToDer(root_crl.get())), MakeDerCrl(CrlToDer(leaf_crl.get()))};
+
+    OpenSslCertPathValidator validator;
+    const auto outcome = validator.Validate(request);
+
+    ASSERT_TRUE(outcome.has_value());
+    EXPECT_EQ(outcome->result, CertVerifyResult::kRevoked);
+    ASSERT_EQ(outcome->selected_crl_metadata.size(), 1U);
+    EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, leaf_crl_this_update);
 }
 
 // A revocation that only an expired CRL reports is indeterminate. Under best-effort the expiry is tolerated, so

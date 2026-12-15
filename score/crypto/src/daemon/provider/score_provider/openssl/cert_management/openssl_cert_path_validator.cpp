@@ -145,6 +145,9 @@ score::crypto::Expected<std::vector<ParsedCrl>, Error> ConfigureCrlChecks(
         applied.push_back(std::move(crl));
     }
     X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK | X509_V_FLAG_CRL_CHECK_ALL);
+    // Each certificate-against-CRL check runs through RecordCrlUse, which records the CRL and then runs the built-in
+    // check, so only CRLs actually used are reported.
+    X509_STORE_set_cert_crl(store, openssl_detail::RecordCrlUse);
     return applied;
 }
 
@@ -268,12 +271,18 @@ score::crypto::Expected<PathValidationResult, Error> OpenSslCertPathValidator::V
     {
         X509_STORE_CTX_set_app_data(ctx.get(), &coverage_state);
         X509_STORE_CTX_set_verify_cb(ctx.get(), openssl_detail::VerifyCrlCoverageCallback);
+        // RecordCrlUse, installed on the store, runs the built-in check after recording the CRL.
+        coverage_state.default_cert_crl = openssl_detail::DefaultCertCrlCheck();
+        if (coverage_state.default_cert_crl == nullptr)
+        {
+            score::mw::log::LogError() << kLogPrefix << "the built-in CRL check is not available";
+            return score::crypto::make_unexpected(Error::kInternalError);
+        }
     }
 
     const int verified = X509_verify_cert(ctx.get());
     const int verify_error = verified == 1 ? X509_V_OK : X509_STORE_CTX_get_error(ctx.get());
-    outcome.selected_crl_metadata =
-        openssl_detail::AppliedCrlMetadata(selected_crls, X509_STORE_CTX_get0_chain(ctx.get()));
+    outcome.selected_crl_metadata = openssl_detail::AppliedCrlMetadata(selected_crls, coverage_state.used_crls);
 
     CertVerifyResult verdict = CertVerifyResult::kValid;
     if (verified != 1)

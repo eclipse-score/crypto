@@ -60,15 +60,13 @@ struct ParsedCrl
     const std::vector<std::shared_ptr<const ::score::crypto::daemon::cert_management::CrlData>>& crls,
     const std::vector<CertSptr>& issuer_candidates);
 
-/// @brief Returns the metadata of the selected CRLs that apply to a verified path.
+/// @brief Returns the metadata of the selected CRLs that OpenSSL checked a certificate against.
 ///
-/// A CRL applies when its issuer name matches the issuer name of a certificate in @p chain.
-///
-/// @param selected CRLs returned by SelectCrlsPerIssuer().
-/// @param chain Certificate path from the verification context; may be null.
-/// @return Metadata in the order of @p selected, empty if @p chain is null or no CRL applies.
+/// @param selected CRLs returned by SelectCrlsPerIssuer(), which were added to the verification store.
+/// @param used CRLs in the order OpenSSL checked a certificate against them, as recorded by RecordCrlUse().
+/// @return Metadata in the order of @p used; a CRL in @p used that is not in @p selected is left out.
 [[nodiscard]] std::vector<score::crypto::CrlMetadata> AppliedCrlMetadata(const std::vector<ParsedCrl>& selected,
-                                                                         STACK_OF(X509) * chain);
+                                                                         const std::vector<const X509_CRL*>& used);
 
 }  // namespace score::crypto::daemon::provider::openssl::detail
 

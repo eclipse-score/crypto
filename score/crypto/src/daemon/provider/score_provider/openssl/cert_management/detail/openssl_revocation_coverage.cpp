@@ -17,6 +17,7 @@
 
 #include <openssl/x509.h>
 
+#include <algorithm>
 #include <cstdint>
 
 namespace score::crypto::daemon::provider::openssl::detail
@@ -62,6 +63,30 @@ int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx)
 
     X509_STORE_CTX_set_error(ctx, X509_V_OK);
     return 1;
+}
+
+X509_STORE_CTX_cert_crl_fn DefaultCertCrlCheck()
+{
+    UniqueX509Store store{X509_STORE_new()};
+    UniqueX509StoreCtx ctx{X509_STORE_CTX_new()};
+    if (!store || !ctx || X509_STORE_CTX_init(ctx.get(), store.get(), nullptr, nullptr) != 1)
+        return nullptr;
+    const X509_STORE_CTX_cert_crl_fn check = X509_STORE_CTX_get_cert_crl(ctx.get());
+    // The recorder delegates to the returned check, so returning the recorder itself would make it call itself.
+    return check == &RecordCrlUse ? nullptr : check;
+}
+
+int RecordCrlUse(X509_STORE_CTX* ctx, X509_CRL* crl, X509* certificate)
+{
+    auto* state = static_cast<RevocationCoverageState*>(X509_STORE_CTX_get_app_data(ctx));
+    if (state == nullptr || state->default_cert_crl == nullptr)
+    {
+        X509_STORE_CTX_set_error(ctx, X509_V_ERR_UNSPECIFIED);
+        return 0;
+    }
+    if (std::find(state->used_crls.begin(), state->used_crls.end(), crl) == state->used_crls.end())
+        state->used_crls.push_back(crl);
+    return state->default_cert_crl(ctx, crl, certificate);
 }
 
 bool IsRevocationIndeterminate(const std::vector<ParsedCrl>& selected,

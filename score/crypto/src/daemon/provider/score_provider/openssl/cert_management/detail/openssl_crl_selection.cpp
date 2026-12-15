@@ -190,27 +190,16 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
 }
 
 std::vector<score::crypto::CrlMetadata> AppliedCrlMetadata(const std::vector<ParsedCrl>& selected,
-                                                           STACK_OF(X509) * chain)
+                                                           const std::vector<const X509_CRL*>& used)
 {
     std::vector<score::crypto::CrlMetadata> applied;
-    if (chain == nullptr)
-        return applied;
-
-    for (const auto& candidate : selected)
+    for (const auto* crl : used)
     {
-        bool matches_path = false;
-        for (int i = 0; i < sk_X509_num(chain); ++i)
-        {
-            X509* certificate = sk_X509_value(chain, i);
-            if (certificate != nullptr &&
-                X509_NAME_cmp(X509_CRL_get_issuer(candidate.value.get()), X509_get_issuer_name(certificate)) == 0)
-            {
-                matches_path = true;
-                break;
-            }
-        }
-        if (matches_path)
-            applied.push_back(candidate.metadata);
+        const auto match = std::find_if(selected.begin(), selected.end(), [crl](const ParsedCrl& candidate) {
+            return candidate.value.get() == crl;
+        });
+        if (match != selected.end())
+            applied.push_back(match->metadata);
     }
     return applied;
 }
