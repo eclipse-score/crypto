@@ -699,6 +699,49 @@ TEST(OpenSslCertPathValidatorTest, ReportsOnlyTheCrlOfTheActualIssuerAmongSameNa
     EXPECT_EQ(outcome->selected_crl_metadata[0].this_update, issuer_crl_this_update);
 }
 
+// After a key rollover, an expired CRL of the other key under the same issuer name lists the leaf's serial. That CRL
+// does not apply to the leaf, so the path stays valid under either coverage policy.
+TEST(OpenSslCertPathValidatorTest, StaleEntryInTheCrlOfAnotherIssuerKeyDoesNotAffectTheVerdict)
+{
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto issuer_key = GenerateRsaKey();
+    const auto other_key = GenerateRsaKey();
+    const auto leaf_key = GenerateRsaKey();
+    ASSERT_NE(issuer_key.get(), nullptr);
+    ASSERT_NE(other_key.get(), nullptr);
+    ASSERT_NE(leaf_key.get(), nullptr);
+    const auto issuer = MakeCertificate("Shared Root CA", 1L, issuer_key.get(), nullptr, issuer_key.get(), true);
+    const auto other = MakeCertificate("Shared Root CA", 2L, other_key.get(), nullptr, other_key.get(), true);
+    ASSERT_NE(issuer.get(), nullptr);
+    ASSERT_NE(other.get(), nullptr);
+    const auto leaf = MakeCertificate("Generated Leaf", 3L, leaf_key.get(), issuer.get(), issuer_key.get(), false);
+    ASSERT_NE(leaf.get(), nullptr);
+
+    const auto issuer_crl =
+        MakeRevokingCrl(issuer.get(), issuer_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    const auto expired_other_crl =
+        MakeRevokingCrl(other.get(), other_key.get(), kChainTime - 10 * kOneDay, kChainTime - kOneDay, leaf.get());
+    ASSERT_NE(issuer_crl.get(), nullptr);
+    ASSERT_NE(expired_other_crl.get(), nullptr);
+
+    for (const auto coverage : {RevocationCoveragePolicy::kFailClosed, RevocationCoveragePolicy::kBestEffort})
+    {
+        PathValidationRequest request;
+        request.leaf = ParseDer(parser, leaf.get());
+        request.trust_anchors = {ParseDer(parser, other.get()), ParseDer(parser, issuer.get())};
+        request.verification_time_epoch_s = kChainTime;
+        request.revocation_check = RevocationCheckPolicy::kCrlOnly;
+        request.revocation_coverage = coverage;
+        request.crls = {MakeDerCrl(CrlToDer(expired_other_crl.get())), MakeDerCrl(CrlToDer(issuer_crl.get()))};
+
+        OpenSslCertPathValidator validator;
+        const auto outcome = validator.Validate(request);
+
+        ASSERT_TRUE(outcome.has_value());
+        EXPECT_EQ(outcome->result, CertVerifyResult::kValid) << static_cast<int>(coverage);
+    }
+}
+
 TEST(OpenSslCertPathValidatorTest, ReportsNoCrlForChecksAfterVerificationStopped)
 {
     RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_used_crls");

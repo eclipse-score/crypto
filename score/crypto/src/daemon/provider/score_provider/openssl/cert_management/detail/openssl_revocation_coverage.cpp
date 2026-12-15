@@ -104,31 +104,4 @@ bool IsRevocationIndeterminate(const std::vector<ParsedCrl>& selected,
     return true;
 }
 
-bool HasStaleRevocationEntry(const std::vector<ParsedCrl>& selected,
-                             STACK_OF(X509) * verified_path,
-                             std::int64_t verification_time)
-{
-    if (verified_path == nullptr)
-        return false;
-
-    for (const auto& candidate : selected)
-    {
-        if (IsFresh(candidate.metadata, verification_time))
-            continue;
-
-        for (int index = 0; index < sk_X509_num(verified_path); ++index)
-        {
-            X509* certificate = sk_X509_value(verified_path, index);
-            if (certificate == nullptr ||
-                X509_NAME_cmp(X509_CRL_get_issuer(candidate.value.get()), X509_get_issuer_name(certificate)) != 0)
-                continue;
-
-            X509_REVOKED* revoked = nullptr;
-            if (X509_CRL_get0_by_serial(candidate.value.get(), &revoked, X509_get_serialNumber(certificate)) == 1)
-                return true;
-        }
-    }
-    return false;
-}
-
 }  // namespace score::crypto::daemon::provider::openssl::detail

@@ -84,20 +84,6 @@ int RecordCrlUse(X509_STORE_CTX* ctx, X509_CRL* crl, X509* certificate);
                                              const X509_CRL* revoking_crl,
                                              std::int64_t verification_time);
 
-/// @brief Detects a certificate on the verified path that is listed only by a stale CRL.
-///
-/// A CRL is stale when @p verification_time is outside its thisUpdate/nextUpdate window or either time is
-/// missing. SelectCrlsPerIssuer() has already verified the signature of every CRL considered here. Such a
-/// listing is indeterminate rather than proof of revocation, since a later CRL may report a different status.
-///
-/// @param selected CRLs returned by SelectCrlsPerIssuer().
-/// @param verified_path Certificate path from the verification context; may be null.
-/// @param verification_time Verification time in seconds since the Unix epoch.
-/// @return True if a stale CRL in @p selected lists a certificate in @p verified_path.
-[[nodiscard]] bool HasStaleRevocationEntry(const std::vector<ParsedCrl>& selected,
-                                           STACK_OF(X509) * verified_path,
-                                           std::int64_t verification_time);
-
 }  // namespace score::crypto::daemon::provider::openssl::detail
 
 #endif  // SCORE_CRYPTO_SRC_DAEMON_PROVIDER_SCORE_PROVIDER_OPENSSL_CERT_MANAGEMENT_DETAIL_OPENSSL_REVOCATION_COVERAGE_HPP
