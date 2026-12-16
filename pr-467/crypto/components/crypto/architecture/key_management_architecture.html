@@ -498,7 +498,7 @@
                   
   <section id="key-management-architecture">
 <span id="crypto-key-management-architecture"></span><h1>Key Management Architecture<a class="headerlink" href="#key-management-architecture" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-0d4eed54">
+<div class="need_container docutils container" id="SNCB-90c774d9">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_comp table" id="comp__crypto_key_management">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -643,7 +643,7 @@ injects the shared <code class="docutils literal notranslate"><span class="pre">
 <p>The following diagram shows the key class relationships:</p>
 <figure class="align-center" id="id4">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-17e87b3a0c29ff6306e71e887ba3e40ec6baf046.svg" type="image/svg+xml" style="width:7785px;height:2843px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-4b7b0f6173ca5a00fd9264155793078ff3274f3e.svg" type="image/svg+xml" style="width:7785px;height:2884px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 20 </span><span class="caption-text">Key Management — Class Diagram</span><a class="headerlink" href="#id4" title="Link to this image">#</a></p>
 </figcaption>
@@ -906,7 +906,7 @@ without RTTI).</p></li>
 verified.</p></li>
 <li><p>Calls <code class="docutils literal notranslate"><span class="pre">GetRawKeyBytes(key_len)</span></code> to obtain a direct pointer to the
 heap-allocated key material.</p></li>
-<li><p>Keeps the bound key pointer and leaves the context <code class="docutils literal notranslate"><span class="pre">IDLE</span></code>.</p></li>
+<li><p>Keeps the bound key pointer, reads the operation mode from the CTX_CREATE <code class="docutils literal notranslate"><span class="pre">ContextMode</span></code>, and leaves the context <code class="docutils literal notranslate"><span class="pre">IDLE</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">InitMac()</span></code> calls <code class="docutils literal notranslate"><span class="pre">EVP_MAC_init(m_ctx,</span> <span class="pre">key_bytes,</span> <span class="pre">key_len,</span> <span class="pre">params)</span></code>, with <code class="docutils literal notranslate"><span class="pre">OSSL_PARAM</span></code> selecting the digest, on <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code>.
 A later <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code> re-initializes the context without fetching the MAC object again.</p></li>
 </ul>
@@ -943,7 +943,8 @@ It then resolves <code class="docutils literal notranslate"><span class="pre">pa
 <ol class="arabic simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor</span></code> validates <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED/ACTIVE</span> <span class="pre">→</span> <span class="pre">IDLE</span></code> transition,
 resolves the tag buffer and rejects one smaller than <code class="docutils literal notranslate"><span class="pre">GetMacSize()</span></code>.
-An optional trailing chunk in <code class="docutils literal notranslate"><span class="pre">param[1]</span></code> is then fed through <code class="docutils literal notranslate"><span class="pre">UpdateMac</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code> takes only the tag buffer, and message data arrives only through <code class="docutils literal notranslate"><span class="pre">MAC_UPDATE</span></code>.
+A verify-mode context rejects <code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code> with <code class="docutils literal notranslate"><span class="pre">kInvalidOperation</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::FinalizeMac(tag)</span></code> → <code class="docutils literal notranslate"><span class="pre">EVP_MAC_final(m_ctx,</span> <span class="pre">output,</span>
 <span class="pre">&amp;hmac_len,</span> <span class="pre">buf_len)</span></code> writes the 32-byte HMAC-SHA256 tag into the
 client-provided shared-memory buffer and returns its length.</p></li>
