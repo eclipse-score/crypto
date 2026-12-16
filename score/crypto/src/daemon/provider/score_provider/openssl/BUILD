@@ -67,8 +67,8 @@ cc_library(
     }),
     visibility = ["//:__subpackages__"],
     deps = [
-        "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
+        "//score/crypto/src/daemon/provider/cert_management:cert_parser_headers",
     ],
 )
 
@@ -93,9 +93,9 @@ cc_library(
     srcs = ["cert_management/openssl_cert_parser.cpp"],
     implementation_deps = [
         ":openssl_cert_utils",
-        "@score_openssl//:openssl",
         ":openssl_detail_headers",
         "//score/crypto/src/daemon/common:algorithm_catalog",
+        "@score_openssl//:openssl",
     ],
     target_compatible_with = select({
         "//score/crypto/src/backend:openssl_backend_active": [],
@@ -122,8 +122,8 @@ cc_test(
         ":openssl_cert_management_headers",
         ":openssl_cert_parser_library",
         "//score/crypto/src/daemon/cert_management:cert_management_headers",
-        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
+        "@score_openssl//:openssl",
     ],
 )
 
@@ -290,8 +290,8 @@ cc_library(
     deps = [
         ":openssl_cert_management_headers",
         ":openssl_key_management_headers",
-        "//score/crypto/src/daemon/common/context:context_mode",
         "//score/crypto/src/daemon/common:algorithm_catalog",
+        "//score/crypto/src/daemon/common/context:context_mode",
         "//score/crypto/src/daemon/key_management:key_management_headers",
         "//score/crypto/src/daemon/provider/executors:key_mgmt_executor",
         "//score/crypto/src/daemon/provider/score_provider",
@@ -309,8 +309,8 @@ cc_library(
 cc_library(
     name = "provider_openssl_library",
     srcs = [
-        "detail/signature_common.cpp",
         "detail/openssl_algorithm_info.hpp",
+        "detail/signature_common.cpp",
         "key_management/detail/openssl_asymmetric_key.cpp",
         "key_management/detail/openssl_key_handle.hpp",
         "key_management/openssl_ec_key_pair.cpp",
@@ -353,6 +353,7 @@ cc_library(
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/common:algorithm_catalog",
         "//score/crypto/src/daemon/common:algorithm_info",
+        "//score/crypto/src/daemon/common/context:context_types",
         "//score/crypto/src/daemon/data_manager",
         "//score/crypto/src/daemon/data_plane",
         "//score/crypto/src/daemon/key_management",
@@ -374,8 +375,8 @@ cc_test(
         ":provider_openssl_library",
         "//score/crypto/src/daemon/common:algorithm_catalog",
         "//score/crypto/src/daemon/common:algorithm_info",
-        "@score_openssl//:openssl",
         "@googletest//:gtest_main",
+        "@score_openssl//:openssl",
     ],
 )
 
@@ -415,14 +416,14 @@ cc_test(
     deps = [
         ":provider_openssl_library",
         "//score/crypto/common:crypto_common",
-        "//score/crypto/types",
         "//score/crypto/src/daemon/common",
         "//score/crypto/src/daemon/config",
         "//score/crypto/src/daemon/data_manager",
         "//score/crypto/src/daemon/key_management",
         "//score/crypto/src/daemon/key_management:key_management_headers",
-        "//score/crypto/src/daemon/provider/executors:key_mgmt_executor",
         "//score/crypto/src/daemon/provider:provider_manager",
+        "//score/crypto/src/daemon/provider/executors:key_mgmt_executor",
+        "//score/crypto/types",
         "@googletest//:gtest_main",
     ],
 )
