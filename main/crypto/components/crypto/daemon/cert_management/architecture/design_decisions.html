@@ -511,7 +511,7 @@
 <span id="crypto-cert-management-design-decisions"></span><h1>Design Decisions<a class="headerlink" href="#design-decisions" title="Link to this heading">#</a></h1>
 <section id="trust-stores-reference-certificate-slots-not-raw-paths">
 <h2>Trust Stores Reference Certificate Slots, Not Raw Paths<a class="headerlink" href="#trust-stores-reference-certificate-slots-not-raw-paths" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-a85374bc">
+<div class="need_container docutils container" id="SNCB-870ae826">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__ts_ref_slots">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -648,7 +648,7 @@ slot entry and a trust-store membership entry.</p></li>
 </section>
 <section id="trust-store-notification-is-owned-by-certmanagementservice-not-certslotmanager">
 <h2>Trust-Store Notification Is Owned by CertManagementService, Not CertSlotManager<a class="headerlink" href="#trust-store-notification-is-owned-by-certmanagementservice-not-certslotmanager" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-28e03b2c">
+<div class="need_container docutils container" id="SNCB-004548ee">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__notify_ownership">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -799,7 +799,7 @@ kind of slot-state change would need to extend rather than reuse wholesale.</p><
 </section>
 <section id="crl-co-located-with-the-certificate-slot">
 <h2>CRL Co-located with the Certificate Slot<a class="headerlink" href="#crl-co-located-with-the-certificate-slot" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-1737b86d">
+<div class="need_container docutils container" id="SNCB-6b6f6e00">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__crl_co_location">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -886,9 +886,9 @@ with no fingerprint fields, has no stored metadata; the file-backed handler
 derives it on demand when it has a parser and the slot holds a certificate, and
 reports none otherwise.
 This has no revocation-checking implication: the cached descriptor fields are
-for inspection only. Revocation checking is a provider verification
-responsibility and is expected to parse raw CRL bytes directly rather than
-rely on this cache. The cached fields exist solely to answer inspection
+for inspection only. Revocation checking is performed by the provider’s path
+validation, which parses the raw CRL bytes it receives rather than relying on
+this cache. The cached fields exist solely to answer inspection
 queries (<code class="docutils literal notranslate"><span class="pre">ICertificateObject::GetCrlMetadata</span></code>) without deserialising the
 CRL.</p>
 </section>
@@ -900,8 +900,8 @@ CRL.</p>
 <li><p>CRL lifecycle is entirely derived from slot lifecycle — no orphan CRLs.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">StoreCertificate</span></code> stale-CRL invalidation is a single write path with no
 cross-registry coordination.</p></li>
-<li><p>The verification handler walks trust-store member slots and calls <code class="docutils literal notranslate"><span class="pre">HasCrl</span></code>
-per slot — no separate CRL lookup service.</p></li>
+<li><p>The verification context handler collects CRLs from the trust-store member
+slots — no separate CRL lookup service.</p></li>
 <li><p>CRL metadata is available without deserialising the CRL during normal reads.</p></li>
 </ul>
 <p><strong>Negative:</strong></p>
@@ -923,7 +923,7 @@ for revocation checking.</p></li>
 </section>
 <section id="mutation-default-deny-with-explicit-writer-uid">
 <h2>Mutation Default-Deny with Explicit Writer UID<a class="headerlink" href="#mutation-default-deny-with-explicit-writer-uid" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-06863a99">
+<div class="need_container docutils container" id="SNCB-bbf26ab3">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__deny_mutation">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -1073,7 +1073,7 @@ a configuration invariant; <code class="docutils literal notranslate"><span clas
 </section>
 <section id="provider-boundary-parser-operations-only-no-private-key-or-hsm-handle-crossing">
 <h2>Provider Boundary: Parser Operations Only; No Private Key or HSM Handle Crossing<a class="headerlink" href="#provider-boundary-parser-operations-only-no-private-key-or-hsm-handle-crossing" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-698e16b8">
+<div class="need_container docutils container" id="SNCB-dd8b50eb">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__provider_boundary">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -1118,14 +1118,16 @@ a configuration invariant; <code class="docutils literal notranslate"><span clas
 </table>
 </div>
 </div>
-<p>The certificate management core interacts with providers through one narrow
-interface, <code class="docutils literal notranslate"><span class="pre">ICertParser</span></code>, which has four operations: <code class="docutils literal notranslate"><span class="pre">ParseCertificate</span></code>,
+<p>The certificate management core interacts with providers through narrow
+interfaces. <code class="docutils literal notranslate"><span class="pre">ICertParser</span></code> has four operations: <code class="docutils literal notranslate"><span class="pre">ParseCertificate</span></code>,
 <code class="docutils literal notranslate"><span class="pre">ParseCertificates</span></code>, <code class="docutils literal notranslate"><span class="pre">EncodeCertificate</span></code>, and <code class="docutils literal notranslate"><span class="pre">ValidateCrl</span></code>.
 <code class="docutils literal notranslate"><span class="pre">ParseCertificate</span></code> converts raw bytes into an immutable <code class="docutils literal notranslate"><span class="pre">CertObject</span></code> value.
 No provider handle, HSM reference, or raw private key enters or leaves the core
-component. Provider context handlers (verification and CSR generation) are
-separate objects created by the provider factory; they do not share types with
-the certificate management core.</p>
+component. Path validation is reached through <code class="docutils literal notranslate"><span class="pre">ICertPathValidator</span></code>, and CSR
+generation through a provider context handler. Both are separate objects created
+by the provider factory; they do not share types with the certificate management
+core. The certificate verification context handler is held by the certificate
+management core and is not a provider object.</p>
 <section id="id10">
 <h3>Context<a class="headerlink" href="#id10" title="Link to this heading">#</a></h3>
 <p>A cert management component that allows provider handles to cross its boundary
@@ -1142,8 +1144,8 @@ verification handler.</p></li>
 <li><p><strong>Immutable value type (``CertObject``) with a narrow parsing interface</strong> —
 the provider converts bytes to a provider-neutral value once at load time.
 The core stores and shares the value; the provider is not involved in
-subsequent reads. Verification handlers receive <code class="docutils literal notranslate"><span class="pre">CertObject</span></code> values and
-apply provider-specific OpenSSL or HSM operations internally.</p></li>
+subsequent reads. The path validator receives <code class="docutils literal notranslate"><span class="pre">CertObject</span></code> values and
+applies provider-specific OpenSSL or HSM operations internally.</p></li>
 </ol>
 </section>
 <section id="id11">
@@ -1180,8 +1182,8 @@ layers are unaffected.</p></li>
 <li><p>Private keys cannot leak through the certificate management path; the boundary
 is structurally enforced (<code class="docutils literal notranslate"><span class="pre">ICertParser</span></code> receives only cert bytes and returns
 only cert values).</p></li>
-<li><p>Verification handlers receive fully self-contained <code class="docutils literal notranslate"><span class="pre">CertObject</span></code> values and
-operate without callback into the storage layer during chain building.</p></li>
+<li><p>The path validator receives fully self-contained <code class="docutils literal notranslate"><span class="pre">CertObject</span></code> values and
+operates without callback into the storage layer during chain building.</p></li>
 </ul>
 <p><strong>Negative:</strong></p>
 <ul class="simple">
@@ -1199,7 +1201,7 @@ expose.</p></li>
 </section>
 <section id="one-canonical-certificate-parser-selected-by-configuration">
 <h2>One Canonical Certificate Parser, Selected by Configuration<a class="headerlink" href="#one-canonical-certificate-parser-selected-by-configuration" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-6fd371bd">
+<div class="need_container docutils container" id="SNCB-b6987b3b">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__parser_authority">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -1331,7 +1333,7 @@ express that through this component.</p></li>
 </section>
 <section id="a-trust-store-that-cannot-be-used-fails-closed-trust-increases-are-persisted-before-they-are-published">
 <h2>A Trust Store That Cannot Be Used Fails Closed; Trust Increases Are Persisted Before They Are Published<a class="headerlink" href="#a-trust-store-that-cannot-be-used-fails-closed-trust-increases-are-persisted-before-they-are-published" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-b93d602a">
+<div class="need_container docutils container" id="SNCB-097948bf">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__trst_str_vdty">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -1452,7 +1454,7 @@ are a separate concern from this decision.</p></li>
 </section>
 <section id="a-trust-store-state-without-a-deployment-path-is-held-in-memory-only">
 <h2>A Trust-Store State Without a Deployment Path Is Held in Memory Only<a class="headerlink" href="#a-trust-store-state-without-a-deployment-path-is-held-in-memory-only" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-1b170a0e">
+<div class="need_container docutils container" id="SNCB-bfb85161">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__trst_str_mem">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -1543,7 +1545,7 @@ stores with a deployment path.</p></li>
 </section>
 <section id="public-key-bytes-are-fetched-on-export-not-carried-in-the-certificate-snapshot">
 <h2>Public Key Bytes Are Fetched on Export, Not Carried in the Certificate Snapshot<a class="headerlink" href="#public-key-bytes-are-fetched-on-export-not-carried-in-the-certificate-snapshot" title="Link to this heading">#</a></h2>
-<div class="need_container docutils container" id="SNCB-a4a72e0d">
+<div class="need_container docutils container" id="SNCB-f47e7e29">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_dec_rec table" id="dec_rec__crypto_cert_mgmt__public_key_export">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">

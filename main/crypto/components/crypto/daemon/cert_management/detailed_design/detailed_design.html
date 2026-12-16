@@ -509,7 +509,7 @@
                   
   <section id="certificate-management-detailed-design">
 <h1>Certificate Management Detailed Design<a class="headerlink" href="#certificate-management-detailed-design" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-8bae8203">
+<div class="need_container docutils container" id="SNCB-3cd383ea">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_document table" id="doc__crypto_cert_management_detailed_design">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -593,8 +593,9 @@ first use unless a caller invokes <code class="docutils literal notranslate"><sp
 parser is cached and shared, and a failed resolution is not cached so a later call
 retries. A slot handler is created only after the parser is available; slot operations
 requiring a handler return the creation error otherwise. Each provider supplies its own
-verification and CSR generation handlers, built
-on the same provider-neutral <code class="docutils literal notranslate"><span class="pre">CertObject</span></code> values. PKCS#11 is expected to supply its
+path validator and CSR generation handler, built
+on the same provider-neutral <code class="docutils literal notranslate"><span class="pre">CertObject</span></code> values. The certificate verification context
+handler is held by certificate management. PKCS#11 is expected to supply its
 own <code class="docutils literal notranslate"><span class="pre">ICertSlotHandler</span></code> for certificate-slot storage. Hardware-key CSR signing is
 expected to use a cross-context service without exporting private key material. OCSP
 remains a provider-boundary extension.</p>
