@@ -62,7 +62,7 @@ Functional requirements
 
 .. comp_req:: Use one canonical certificate parser
    :id: comp_req__crypto_cert_mgmt__parser_authority
-   :version: 1
+   :version: 2
    :reqtype: Functional
    :security: YES
    :safety: QM
