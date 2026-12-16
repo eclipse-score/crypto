@@ -55,7 +55,7 @@ class CertContextMediatorTest : public ::testing::Test
     {
         m_data_manager = std::make_shared<data_manager::DataManager>();
 
-        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderInitConfig{});
+        m_provider_manager = std::make_shared<provider::ProviderManager>(config::ProviderRoutingPolicy{});
         auto openssl_provider = std::make_shared<openssl::OpenSSL>();
         ASSERT_TRUE(
             m_provider_manager->RegisterProvider("OPENSSL", openssl_provider, common::CryptoProviderType::SOFTWARE));

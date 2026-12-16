@@ -376,8 +376,8 @@ TEST_F(CertificateVerificationIntegrationTest, VerifiesLeafAgainstStandaloneInte
 {
     RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_verify_path, comp_req__crypto__cert_anchor_terminated");
     RecordProperty("Description",
-                   "A leaf verifies as kValid against an intermediate given as the only trusted certificate, with a "
-                   "verified chain of two certificates.");
+                   "Under kTrustStoreTerminated, a leaf verifies as kValid against an intermediate given as the only "
+                   "trusted certificate, with a verified chain of two certificates.");
     RecordProperty("TestType", "requirements-based");
     RecordProperty("DerivationTechnique", "requirements-analysis");
 
@@ -393,6 +393,8 @@ TEST_F(CertificateVerificationIntegrationTest, VerifiesLeafAgainstStandaloneInte
     ASSERT_TRUE(verification
                     ->SetTrustedCertificates(
                         score::cpp::span<const score::crypto::CryptoResourceId>{anchors.data(), anchors.size()})
+                    .has_value());
+    ASSERT_TRUE(verification->SetChainTerminationPolicy(score::crypto::ChainTerminationPolicy::kTrustStoreTerminated)
                     .has_value());
     ASSERT_TRUE(verification->SetEvidenceMode(score::crypto::VerificationEvidenceMode::kChain).has_value());
 
