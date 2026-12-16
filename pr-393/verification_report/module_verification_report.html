@@ -466,7 +466,7 @@
                   
   <section id="verification-report">
 <h1>Verification Report<a class="headerlink" href="#verification-report" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-c6e25318">
+<div class="need_container docutils container" id="SNCB-3474ff70">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_mod_ver_report table" id="mod_vrep__crypto__report">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -623,7 +623,7 @@ p.rubric.safety-class-heading.safety-qm { background: #6c757d; }
 <div class="empty-chart">no ASIL B requirements</div></div>
 <div class="sd-col sd-d-flex-column docutils">
 <p class="safety-class-heading safety-qm rubric">QM — Requirements</p>
-<img alt="Crypto Library Requirements (QM) — Status: valid 10, invalid 0; Test Coverage: fully covered 0, partially covered 0, not covered 10" class="score-report-bars" src="../_images/score_report_bars_6752f94160.svg" />
+<img alt="Crypto Library Requirements (QM) — Status: valid 25, invalid 0; Test Coverage: fully covered 0, partially covered 0, not covered 25" class="score-report-bars" src="../_images/score_report_bars_3a6ec7c843.svg" />
 </div>
 </div>
 </div>
@@ -653,61 +653,151 @@ verification status and the tests that (fully or partially) verify them:</p>
 </tr>
 </thead>
 <tbody>
-<tr class="need row-even" data-need-id="comp_req__crypto__hash_algorithms"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_algorithms">comp_req__crypto__hash_algorithms</a></p></td>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_anchor_terminated"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_anchor_terminated">comp_req__crypto__cert_anchor_terminated</a></p></td>
+<td class="needs_title"><p>Terminate at the first trust anchor</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__cert_best_effort"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_best_effort">comp_req__crypto__cert_best_effort</a></p></td>
+<td class="needs_title"><p>Continue without revocation evidence</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_constraints"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_constraints">comp_req__crypto__cert_constraints</a></p></td>
+<td class="needs_title"><p>Report a violated path constraint</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__cert_fail_closed"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_fail_closed">comp_req__crypto__cert_fail_closed</a></p></td>
+<td class="needs_title"><p>Fail closed without revocation evidence</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_revocation_anchor"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_revocation_anchor">comp_req__crypto__cert_revocation_anchor</a></p></td>
+<td class="needs_title"><p>Exclude the trust anchor from revocation checking</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__cert_revocation_pinned_leaf"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_revocation_pinned_leaf">comp_req__crypto__cert_revocation_pinned_leaf</a></p></td>
+<td class="needs_title"><p>Check revocation of a pinned leaf</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_revocation_scope"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_revocation_scope">comp_req__crypto__cert_revocation_scope</a></p></td>
+<td class="needs_title"><p>Check revocation below the trust anchor</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__cert_revocation_sources"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_revocation_sources">comp_req__crypto__cert_revocation_sources</a></p></td>
+<td class="needs_title"><p>Use the selected revocation sources</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_revoked"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_revoked">comp_req__crypto__cert_revoked</a></p></td>
+<td class="needs_title"><p>Report a revoked certificate</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__cert_root_required"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_root_required">comp_req__crypto__cert_root_required</a></p></td>
+<td class="needs_title"><p>Terminate at a self-signed root</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_used_crls"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_used_crls">comp_req__crypto__cert_used_crls</a></p></td>
+<td class="needs_title"><p>Report the CRLs used</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__cert_verified_chain"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_verified_chain">comp_req__crypto__cert_verified_chain</a></p></td>
+<td class="needs_title"><p>Provide the verified chain</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_verify_path"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_verify_path">comp_req__crypto__cert_verify_path</a></p></td>
+<td class="needs_title"><p>Build a certification path to a trust anchor</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__cert_verify_result"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_verify_result">comp_req__crypto__cert_verify_result</a></p></td>
+<td class="needs_title"><p>Report a completed verification as a result</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-even" data-need-id="comp_req__crypto__cert_verify_time"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__cert_verify_time">comp_req__crypto__cert_verify_time</a></p></td>
+<td class="needs_title"><p>Verify at the requested time</p></td>
+<td class="needs_safety"><p>QM</p></td>
+<td class="needs_status"><p>valid</p></td>
+<td class="needs_testlink"><p></p></td>
+</tr>
+<tr class="need row-odd" data-need-id="comp_req__crypto__hash_algorithms"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_algorithms">comp_req__crypto__hash_algorithms</a></p></td>
 <td class="needs_title"><p>Support SHA-2 hash algorithms</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-odd" data-need-id="comp_req__crypto__hash_context_reset"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_context_reset">comp_req__crypto__hash_context_reset</a></p></td>
+<tr class="need row-even" data-need-id="comp_req__crypto__hash_context_reset"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_context_reset">comp_req__crypto__hash_context_reset</a></p></td>
 <td class="needs_title"><p>Reset reusable hash contexts</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-even" data-need-id="comp_req__crypto__hash_digest_size"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_digest_size">comp_req__crypto__hash_digest_size</a></p></td>
+<tr class="need row-odd" data-need-id="comp_req__crypto__hash_digest_size"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_digest_size">comp_req__crypto__hash_digest_size</a></p></td>
 <td class="needs_title"><p>Report hash digest size</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-odd" data-need-id="comp_req__crypto__hash_output_buffer"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_output_buffer">comp_req__crypto__hash_output_buffer</a></p></td>
+<tr class="need row-even" data-need-id="comp_req__crypto__hash_output_buffer"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_output_buffer">comp_req__crypto__hash_output_buffer</a></p></td>
 <td class="needs_title"><p>Reject undersized hash output buffers</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-even" data-need-id="comp_req__crypto__hash_output_buffer_retry"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_output_buffer_retry">comp_req__crypto__hash_output_buffer_retry</a></p></td>
+<tr class="need row-odd" data-need-id="comp_req__crypto__hash_output_buffer_retry"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_output_buffer_retry">comp_req__crypto__hash_output_buffer_retry</a></p></td>
 <td class="needs_title"><p>Preserve hash state after output-buffer validation</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-odd" data-need-id="comp_req__crypto__hash_provider_parity"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_provider_parity">comp_req__crypto__hash_provider_parity</a></p></td>
+<tr class="need row-even" data-need-id="comp_req__crypto__hash_provider_parity"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_provider_parity">comp_req__crypto__hash_provider_parity</a></p></td>
 <td class="needs_title"><p>Maintain provider-independent hash results</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-even" data-need-id="comp_req__crypto__hash_single_shot"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_single_shot">comp_req__crypto__hash_single_shot</a></p></td>
+<tr class="need row-odd" data-need-id="comp_req__crypto__hash_single_shot"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_single_shot">comp_req__crypto__hash_single_shot</a></p></td>
 <td class="needs_title"><p>Provide single-shot hash operation</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-odd" data-need-id="comp_req__crypto__hash_streaming"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_streaming">comp_req__crypto__hash_streaming</a></p></td>
+<tr class="need row-even" data-need-id="comp_req__crypto__hash_streaming"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_streaming">comp_req__crypto__hash_streaming</a></p></td>
 <td class="needs_title"><p>Provide streaming hash operation</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-even" data-need-id="comp_req__crypto__hash_unsupported_algorithm"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_unsupported_algorithm">comp_req__crypto__hash_unsupported_algorithm</a></p></td>
+<tr class="need row-odd" data-need-id="comp_req__crypto__hash_unsupported_algorithm"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__hash_unsupported_algorithm">comp_req__crypto__hash_unsupported_algorithm</a></p></td>
 <td class="needs_title"><p>Reject unsupported hash algorithms</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>
 <td class="needs_testlink"><p></p></td>
 </tr>
-<tr class="need row-odd" data-need-id="comp_req__crypto__provider_fallback"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__provider_fallback">comp_req__crypto__provider_fallback</a></p></td>
+<tr class="need row-even" data-need-id="comp_req__crypto__provider_fallback"><td class="needs_id"><p><a class="reference internal" href="../crypto/components/crypto/requirements/requirements.html#comp_req__crypto__provider_fallback">comp_req__crypto__provider_fallback</a></p></td>
 <td class="needs_title"><p>Honor preferred-provider fallback for context creation</p></td>
 <td class="needs_safety"><p>QM</p></td>
 <td class="needs_status"><p>valid</p></td>

@@ -1064,7 +1064,7 @@ provider capability, but routes to the distinct <code class="docutils literal no
 context. <code class="docutils literal notranslate"><span class="pre">ITrustStoreObject</span></code> remains a read-only snapshot interface.</p>
 <p><strong>ICertificateVerificationContext</strong> provides builder-style chain verification:</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">SetCertificate()</span></code>, <code class="docutils literal notranslate"><span class="pre">SetCertificateChain()</span></code>, <code class="docutils literal notranslate"><span class="pre">SetVerificationTrustStore()</span></code>, <code class="docutils literal notranslate"><span class="pre">SetAdditionalTrustAnchors()</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SetCertificate()</span></code>, <code class="docutils literal notranslate"><span class="pre">SetCertificateChain()</span></code>, <code class="docutils literal notranslate"><span class="pre">SetVerificationTrustStore()</span></code>, <code class="docutils literal notranslate"><span class="pre">SetUntrustedCertificates()</span></code></p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">SetRevocationCheckPolicy()</span></code> with CRL, OCSP, or combined strategies</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">Verify()</span></code> executes the configured verification</p></li>
 </ul>
