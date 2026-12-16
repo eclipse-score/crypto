@@ -637,6 +637,88 @@ to detect that the resource is still referenced by an active context — call
 </pre></div>
 </div>
 </section>
+<section id="provider-and-capability-discovery">
+<h2>Provider and Capability Discovery<a class="headerlink" href="#provider-and-capability-discovery" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">ICryptoContext</span></code> answers which providers exist and what they can do:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">GetProviderInfo(provider_id)</span></code> returns id, <code class="docutils literal notranslate"><span class="pre">ProviderType</span></code>
+(<code class="docutils literal notranslate"><span class="pre">kHardware</span></code> or <code class="docutils literal notranslate"><span class="pre">kSoftware</span></code> as configured) and name.
+This is registration metadata: it remains available when the provider
+has not initialized, and the query does not initialize it or access its factories.
+<code class="docutils literal notranslate"><span class="pre">GetProviderInfo(resource)</span></code> does the same for the resource’s
+<code class="docutils literal notranslate"><span class="pre">primary_provider</span></code>. Unknown ids return <code class="docutils literal notranslate"><span class="pre">kInvalidArgument</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">QueryCapabilities(algorithm)</span></code> reports the operations that at least one
+provider accepts for that name, as entries in <code class="docutils literal notranslate"><span class="pre">operations</span></code>. Today these
+are <code class="docutils literal notranslate"><span class="pre">HASH</span></code>, <code class="docutils literal notranslate"><span class="pre">MAC</span></code>, <code class="docutils literal notranslate"><span class="pre">CIPHER</span></code>, <code class="docutils literal notranslate"><span class="pre">SIGN</span></code>, <code class="docutils literal notranslate"><span class="pre">VERIFY</span></code>, <code class="docutils literal notranslate"><span class="pre">RANDOM</span></code> and
+<code class="docutils literal notranslate"><span class="pre">GENERATE_KEY</span></code>, in that order. The daemon sends the names and the client
+passes them through, so new operations reach applications without a client
+change. <code class="docutils literal notranslate"><span class="pre">supported</span></code> is false and <code class="docutils literal notranslate"><span class="pre">operations</span></code> empty when no provider
+accepts it, including for names outside the algorithm catalog.
+An empty name reports the default random generator, CTR-DRBG, the same
+generator a random context created without an algorithm uses.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">QueryCapabilities()</span></code> lists the providers and every catalog algorithm
+with at least one operation, in catalog order. Each ECDSA curve/hash
+pairing is a row of its own and is listed separately.</p></li>
+</ul>
+<p>The daemon resolves the name to its catalog row and first checks each
+provider’s service-level <code class="docutils literal notranslate"><span class="pre">ProviderCapability</span></code> bits. <code class="docutils literal notranslate"><span class="pre">kCrypto</span></code> permits
+consulting its handler factory for crypto operations, and <code class="docutils literal notranslate"><span class="pre">kKeyManagement</span></code>
+permits consulting its key factory for <code class="docutils literal notranslate"><span class="pre">GENERATE_KEY</span></code>. A missing bit
+excludes the corresponding operations without accessing that factory;
+<code class="docutils literal notranslate"><span class="pre">kCertManagement</span></code> alone does not permit either group.</p>
+<p>The eligible handler factories are asked <code class="docutils literal notranslate"><span class="pre">IsAlgorithmSupported()</span></code> and
+key factories <code class="docutils literal notranslate"><span class="pre">IsOperationSupported(KEY_GENERATE,</span> <span class="pre">...)</span></code> with that
+descriptor. The service bits do not replace these algorithm-level tests. These
+are the same checks that context creation and key generation apply, so a
+reported operation is one that <code class="docutils literal notranslate"><span class="pre">Create[Op]Context()</span></code> or <code class="docutils literal notranslate"><span class="pre">GenerateKey()</span></code>
+would accept for that algorithm on at least one provider. It does not check
+key slots, permissions or memory. The answer is the union over providers;
+it does not guarantee support by the default-selected provider or by every
+provider of a requested <code class="docutils literal notranslate"><span class="pre">ProviderType</span></code>.</p>
+<p>The provider package serves the three queries as mediator queries
+(<code class="docutils literal notranslate"><span class="pre">ProviderInfoQuery</span></code>, <code class="docutils literal notranslate"><span class="pre">AlgorithmCapabilitiesQuery</span></code> and
+<code class="docutils literal notranslate"><span class="pre">SystemCapabilitiesQuery</span></code>), which <code class="docutils literal notranslate"><span class="pre">ProviderQueryRegistrar</span></code> registers
+when the daemon creates the mediator. Provider info reads the manager’s
+registration metadata. The two capability queries share one
+<code class="docutils literal notranslate"><span class="pre">ProviderCapabilitySnapshot</span></code>: the initialized providers and, per catalog
+row, the operations they accept. The snapshot is taken on the first capability query,
+after the daemon has initialized its providers at startup. Successful and
+confirmed-unsupported probes are cached per provider, catalog algorithm and
+operation. A backend error such as PKCS#11 <code class="docutils literal notranslate"><span class="pre">CKR_DEVICE_ERROR</span></code> is logged;
+only failed probes are retried on subsequent queries. An error that would
+repeat for the same token and algorithm (<code class="docutils literal notranslate"><span class="pre">kUnsupportedOperation</span></code>, for
+example a token without <code class="docutils literal notranslate"><span class="pre">C_GetMechanismInfo</span></code>, <code class="docutils literal notranslate"><span class="pre">kUnsupportedAlgorithm</span></code> or
+<code class="docutils literal notranslate"><span class="pre">kInvalidArgument</span></code>) is cached as unsupported for that provider instead of
+retried. Healthy-provider
+results remain cached, including when another provider initializes later.
+Checking the initialized-provider set never initializes a provider.</p>
+<p>Capability replies report the union of confirmed support, so a failed probe
+does not invalidate an operation confirmed by another provider. An algorithm
+query succeeds only when every reportable operation is determined: either at
+least one provider confirms support or all eligible probes confirm non-support.
+If a failed probe could add an operation not confirmed elsewhere, that algorithm
+query returns a backend error rather than a partial operation list. Failures
+for unrelated algorithms do not block it. During backend failures, the system
+listing may be a subset of confirmed support; omission from that listing is
+not proof of non-support. An unknown catalog
+name still returns no operations. A system query with unresolved probes and
+no confirmed operations also returns an error rather than an empty listing.
+Once every probe succeeds, queries use the cache without querying token
+mechanisms again. No public API or wire parameters change.
+The mediator only dispatches the operation codes.</p>
+<p>A single IPC reply is limited to about 2 KiB, which the full system listing
+can exceed. <code class="docutils literal notranslate"><span class="pre">SYSTEM_CAPABILITIES</span></code> is therefore paged: the request carries a
+cursor and a snapshot generation, the daemon fills each reply up to the
+response budget (<code class="docutils literal notranslate"><span class="pre">kMaxResponsePayloadBytes</span></code>) and returns the cursor of the
+next page and the generation of the snapshot it was cut from, and
+<code class="docutils literal notranslate"><span class="pre">QueryCapabilities()</span></code> requests pages until the daemon reports the last one.
+The caller still receives one <code class="docutils literal notranslate"><span class="pre">SystemCapabilities</span></code> value. A later page is
+only served from a snapshot with the same reported providers and operations
+as the first one. Failed retries retain the generation; if a retry adds
+support or the provider set changes in between, the daemon refuses the page with <code class="docutils literal notranslate"><span class="pre">kInvalidOperation</span></code> and
+<code class="docutils literal notranslate"><span class="pre">QueryCapabilities()</span></code> starts the listing again, at most three times, so the
+pages are always consistent with each other.</p>
+</section>
 <section id="memory-and-data-plane-model">
 <h2>Memory and Data Plane Model<a class="headerlink" href="#memory-and-data-plane-model" title="Link to this heading">#</a></h2>
 <p>The data plane is architecturally independent of the IPC control plane:</p>
@@ -652,7 +734,10 @@ category. The daemon tracks allocations against a per-application quota
 <li><p><code class="docutils literal notranslate"><span class="pre">IMemoryAllocator::Allocate(size,</span> <span class="pre">provider)</span></code> allocates memory directly
 usable by a specific resolved provider instance (identified by a
 <code class="docutils literal notranslate"><span class="pre">CryptoResourceId</span></code> of type <code class="docutils literal notranslate"><span class="pre">kProvider</span></code>), enabling the zero-copy path for
-hardware/TEE providers.</p></li>
+hardware/TEE providers. This overload does not fall back to another provider:
+it reports <code class="docutils literal notranslate"><span class="pre">kProviderNotAvailable</span></code> when the resource’s primary provider is
+unavailable and <code class="docutils literal notranslate"><span class="pre">kUnsupportedOperation</span></code> when that provider does not support
+bulk shared-memory allocation.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">IReadWriteMemory</span></code> provides <code class="docutils literal notranslate"><span class="pre">AsSpan()</span></code> and <code class="docutils literal notranslate"><span class="pre">AsWritableSpan()</span></code> for
 passing data to operation contexts.</p></li>
 <li><p>Memory regions are shared between library and daemon, so operation data does
@@ -1166,6 +1251,7 @@ to decouple configuration from the interfaces they parameterize.</p></li>
     <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#resource-id-model">Resource ID Model</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#resource-lifecycle-and-cryptoresourceguard">Resource Lifecycle and CryptoResourceGuard</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#provider-and-capability-discovery">Provider and Capability Discovery</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#memory-and-data-plane-model">Memory and Data Plane Model</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#zero-copy-path">Zero-Copy Path</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#base-class-hierarchy">Base Class Hierarchy</a><ul class="nav section-nav flex-column">
