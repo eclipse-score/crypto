@@ -35,6 +35,9 @@ struct RevocationCoverageState
     /// The CRL that revoked a certificate on the path, recorded by the callback; null when none did. OpenSSL clears
     /// its current CRL once a check ends, so it is recorded while the revocation is reported.
     const X509_CRL* revoking_crl{nullptr};
+    /// The CRL whose scope excludes the certificate being checked, recorded by the callback when OpenSSL reports the
+    /// scope mismatch and consumed by RecordCrlUse() for the check that follows; null otherwise.
+    const X509_CRL* out_of_scope_crl{nullptr};
     /// The context's original certificate-against-CRL check, which RecordCrlUse() calls.
     X509_STORE_CTX_cert_crl_fn default_cert_crl{nullptr};
     /// The CRLs that a certificate was checked against, in the order of first use, each once.
@@ -55,7 +58,9 @@ struct RevocationCoverageState
 /// @brief X509_STORE_CTX verify callback implementing the revocation scope and the revocation coverage policy.
 ///
 /// Passes through checks that succeeded. For X509_V_ERR_CERT_REVOKED, it records the CRL being checked as
-/// RevocationCoverageState::revoking_crl and keeps the failure. A CRL failure for a certificate outside the
+/// RevocationCoverageState::revoking_crl and keeps the failure. For X509_V_ERR_DIFFERENT_CRL_SCOPE, it records the
+/// CRL being checked as RevocationCoverageState::out_of_scope_crl, so that RecordCrlUse() does not apply it. A CRL
+/// failure for a certificate outside the
 /// revocation scope (IsOutsideRevocationScope()) is cleared. For another failed check, it clears the error and
 /// continues only when the failure means that no usable CRL covers the certificate (the CRL is absent, not yet
 /// valid, expired, of a different scope, or carries an unrecognized critical extension, or its signature cannot be
@@ -79,16 +84,18 @@ X509_STORE_CTX_cert_crl_fn DefaultCertCrlCheck();
 /// @brief Certificate-against-CRL check that records the CRLs used.
 ///
 /// Installed on the store with X509_STORE_set_cert_crl(); OpenSSL has no setter on the context. OpenSSL calls it for
-/// each certificate it checks against a chosen CRL. For a certificate outside the revocation scope
-/// (IsOutsideRevocationScope()) it applies nothing and records nothing. Otherwise it adds @p crl to
-/// RevocationCoverageState::used_crls and then runs RevocationCoverageState::default_cert_crl, the check from
-/// DefaultCertCrlCheck().
+/// each certificate it checks against a chosen CRL, also after a scope mismatch that the verify callback cleared.
+/// For a certificate outside the revocation scope (IsOutsideRevocationScope()), and for the CRL recorded as
+/// RevocationCoverageState::out_of_scope_crl, it applies nothing and records nothing: a CRL whose scope excludes the
+/// certificate is no evidence about it, and OpenSSL then reports that no CRL covers the certificate. Otherwise it
+/// adds @p crl to RevocationCoverageState::used_crls and then runs RevocationCoverageState::default_cert_crl, the
+/// check from DefaultCertCrlCheck().
 ///
 /// @param ctx Verification context; its app data must be a RevocationCoverageState with default_cert_crl set.
 /// @param crl CRL the certificate is checked against.
 /// @param certificate Certificate being checked.
-/// @return 1 for a certificate outside the revocation scope; otherwise the result of the default check; 0 with
-///         X509_V_ERR_UNSPECIFIED when the state is missing.
+/// @return 1 for a certificate outside the revocation scope or a CRL outside the certificate's scope; otherwise the
+///         result of the default check; 0 with X509_V_ERR_UNSPECIFIED when the state is missing.
 int RecordCrlUse(X509_STORE_CTX* ctx, X509_CRL* crl, X509* certificate);
 
 /// @brief Tells whether a reported revocation rests on stale evidence.

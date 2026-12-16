@@ -72,6 +72,9 @@ int VerifyCrlCoverageCallback(int ok, X509_STORE_CTX* ctx)
     const int error = X509_STORE_CTX_get_error(ctx);
     if (error == X509_V_ERR_CERT_REVOKED)
         state->revoking_crl = X509_STORE_CTX_get0_current_crl(ctx);
+    // OpenSSL goes on to check the certificate against a CRL of another scope once the mismatch is cleared.
+    if (error == X509_V_ERR_DIFFERENT_CRL_SCOPE)
+        state->out_of_scope_crl = X509_STORE_CTX_get0_current_crl(ctx);
 
     const bool outside_scope = IsCrlError(error) && IsOutsideRevocationScope(ctx, *state);
     const bool tolerated = state->best_effort && IsUnavailableCrlError(error);
@@ -101,7 +104,10 @@ int RecordCrlUse(X509_STORE_CTX* ctx, X509_CRL* crl, X509* certificate)
         X509_STORE_CTX_set_error(ctx, X509_V_ERR_UNSPECIFIED);
         return 0;
     }
-    if (IsOutsideRevocationScope(ctx, *state))
+    // The mark applies to the check that follows the mismatch only, so it is cleared on every check.
+    const bool crl_out_of_scope = crl == state->out_of_scope_crl;
+    state->out_of_scope_crl = nullptr;
+    if (crl_out_of_scope || IsOutsideRevocationScope(ctx, *state))
         return 1;
     if (std::find(state->used_crls.begin(), state->used_crls.end(), crl) == state->used_crls.end())
         state->used_crls.push_back(crl);

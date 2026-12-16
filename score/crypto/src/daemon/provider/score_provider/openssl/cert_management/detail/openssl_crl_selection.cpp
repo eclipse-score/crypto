@@ -82,8 +82,8 @@ score::crypto::Expected<std::optional<Sha256Digest>, Error> IssuerFingerprint(X5
     return std::optional<Sha256Digest>{};
 }
 
-// Whether @p candidate replaces @p incumbent as the CRL of their issuer: a numbered CRL beats an unnumbered one, a
-// higher number beats a lower one, and equal numbers or two unnumbered CRLs fall back to the later thisUpdate.
+// Whether @p candidate replaces @p incumbent as the CRL of their issuer and scope: a numbered CRL beats an unnumbered
+// one, a higher number beats a lower one, and equal numbers or two unnumbered CRLs fall back to the later thisUpdate.
 bool Supersedes(const ParsedCrl& candidate, const ParsedCrl& incumbent)
 {
     const ASN1_INTEGER* candidate_number = candidate.crl_number.get();
@@ -97,8 +97,8 @@ bool Supersedes(const ParsedCrl& candidate, const ParsedCrl& incumbent)
     return candidate.metadata.this_update > incumbent.metadata.this_update;
 }
 
-// Whether @p candidate replaces @p incumbent as the CRL of their issuer at @p verification_time: a fresh CRL beats one
-// that is not, and CRLs that are equally fresh are ordered by Supersedes().
+// Whether @p candidate replaces @p incumbent as the CRL of their issuer and scope at @p verification_time: a fresh CRL
+// beats one that is not, and CRLs that are equally fresh are ordered by Supersedes().
 bool Prefers(const ParsedCrl& candidate, const ParsedCrl& incumbent, std::int64_t verification_time)
 {
     const bool candidate_fresh = IsCrlFresh(candidate.metadata, verification_time);
@@ -107,11 +107,22 @@ bool Prefers(const ParsedCrl& candidate, const ParsedCrl& incumbent, std::int64_
     return Supersedes(candidate, incumbent);
 }
 
-// Keys the per-issuer selection by the issuer certificate fingerprint.
-std::string IssuerKey(const score::crypto::CrlMetadata& metadata)
+// Keys the selection by the issuer certificate fingerprint and the CRL scope. The scope is the encoded value of the
+// Issuing Distribution Point extension, and empty for a CRL without one, which covers every certificate of its issuer.
+// CRL numbers order the CRLs of one scope only, so CRLs of different scopes never compete.
+std::string SelectionKey(const ParsedCrl& crl)
 {
-    return std::string(reinterpret_cast<const char*>(metadata.issuer_fingerprint.data()),
-                       metadata.issuer_fingerprint.size());
+    std::string key(reinterpret_cast<const char*>(crl.metadata.issuer_fingerprint.data()),
+                    crl.metadata.issuer_fingerprint.size());
+    const int position = X509_CRL_get_ext_by_NID(crl.value.get(), NID_issuing_distribution_point, -1);
+    if (position >= 0)
+    {
+        const ASN1_OCTET_STRING* scope = X509_EXTENSION_get_data(X509_CRL_get_ext(crl.value.get(), position));
+        if (scope != nullptr)
+            key.append(reinterpret_cast<const char*>(ASN1_STRING_get0_data(scope)),
+                       static_cast<std::size_t>(ASN1_STRING_length(scope)));
+    }
+    return key;
 }
 
 }  // namespace
@@ -187,15 +198,17 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
         candidates.push_back(ParsedCrl{std::move(crl), metadata, std::move(crl_number)});
     }
 
-    // winner_by_issuer maps each issuer to the index of its selected CRL in candidates.
-    std::unordered_map<std::string, std::size_t> winner_by_issuer;
+    // winner_by_key maps each issuer and scope to the index of its selected CRL in candidates.
+    std::vector<std::string> keys;
+    keys.reserve(candidates.size());
+    std::unordered_map<std::string, std::size_t> winner_by_key;
     for (std::size_t i = 0U; i < candidates.size(); ++i)
     {
-        const auto key = IssuerKey(candidates[i].metadata);
-        const auto current = winner_by_issuer.find(key);
-        if (current == winner_by_issuer.end())
+        keys.push_back(SelectionKey(candidates[i]));
+        const auto current = winner_by_key.find(keys[i]);
+        if (current == winner_by_key.end())
         {
-            winner_by_issuer.emplace(key, i);
+            winner_by_key.emplace(keys[i], i);
             continue;
         }
         if (Prefers(candidates[i], candidates[current->second], verification_time))
@@ -205,8 +218,7 @@ score::crypto::Expected<std::vector<ParsedCrl>, common::DaemonErrorCode> SelectC
     std::vector<ParsedCrl> selected_crls;
     for (std::size_t i = 0U; i < candidates.size(); ++i)
     {
-        const auto winner = winner_by_issuer.find(IssuerKey(candidates[i].metadata));
-        if (winner != winner_by_issuer.end() && winner->second == i)
+        if (winner_by_key.at(keys[i]) == i)
             selected_crls.push_back(std::move(candidates[i]));
     }
     return selected_crls;

@@ -275,6 +275,27 @@ CrlPtr MakeDeltaCrl(X509* ca_cert, EVP_PKEY* signer, std::int64_t this_update, l
     return crl;
 }
 
+// CRL numbered @p crl_number whose scope a critical Issuing Distribution Point limits, given as the configuration
+// @p scope, such as "critical,onlyuser:TRUE".
+CrlPtr MakeScopedCrl(X509* ca_cert, EVP_PKEY* signer, std::int64_t this_update, long crl_number, const char* scope)
+{
+    CrlPtr crl = MakeCrl(ca_cert, signer, this_update, crl_number);
+    if (!crl)
+    {
+        return {};
+    }
+    X509V3_CTX v3{};
+    X509V3_set_ctx(&v3, ca_cert, nullptr, nullptr, crl.get(), 0);
+    std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> extension{
+        X509V3_EXT_conf_nid(nullptr, &v3, NID_issuing_distribution_point, scope), &X509_EXTENSION_free};
+    if (!extension || X509_CRL_add_ext(crl.get(), extension.get(), -1) != 1)
+    {
+        return {};
+    }
+    X509_CRL_sign(crl.get(), signer, EVP_sha256());
+    return crl;
+}
+
 std::vector<uint8_t> CrlToDer(X509_CRL* crl)
 {
     uint8_t* buf = nullptr;
@@ -615,4 +636,30 @@ TEST_F(OpenSslCrlSelectionTest, CrlIsSelectedOnlyForAnIssuerThatMaySignCrls)
         ASSERT_TRUE(selected.has_value());
         EXPECT_EQ(selected->size(), usage.second ? 1U : 0U);
     }
+}
+
+// CRL numbers order the CRLs of one scope only, so CRLs of one issuer with different scopes are both selected, and
+// within one scope the higher number wins.
+TEST_F(OpenSslCrlSelectionTest, CrlsOfDifferentScopesAreSelectedIndependently)
+{
+    const auto user_old = MakeScopedCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 1L, "critical,onlyuser:TRUE");
+    const auto user_new = MakeScopedCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 3L, "critical,onlyuser:TRUE");
+    const auto ca_only = MakeScopedCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 5L, "critical,onlyCA:TRUE");
+    const auto full = MakeCrl(ca_cert_.get(), ca_key_.get(), kBaseTime, 2L);
+    ASSERT_NE(user_old.get(), nullptr);
+    ASSERT_NE(user_new.get(), nullptr);
+    ASSERT_NE(ca_only.get(), nullptr);
+    ASSERT_NE(full.get(), nullptr);
+    const std::vector<CrlDataSptr> crls{MakeDerCrlData(user_old.get()),
+                                        MakeDerCrlData(ca_only.get()),
+                                        MakeDerCrlData(user_new.get()),
+                                        MakeDerCrlData(full.get())};
+
+    const auto selected = SelectCrlsPerIssuer(crls, candidates_, kSelectionTime);
+
+    ASSERT_TRUE(selected.has_value());
+    ASSERT_EQ(selected->size(), 3U);
+    EXPECT_EQ((*selected)[0].metadata.crl_number, 5U);
+    EXPECT_EQ((*selected)[1].metadata.crl_number, 3U);
+    EXPECT_EQ((*selected)[2].metadata.crl_number, 2U);
 }

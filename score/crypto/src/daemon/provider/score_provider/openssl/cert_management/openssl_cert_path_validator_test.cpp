@@ -321,6 +321,16 @@ bool AddCrlNumber(X509_CRL* crl, EVP_PKEY* issuer_key, long crl_number)
     return X509_CRL_sign(crl, issuer_key, EVP_sha256()) > 0;
 }
 
+// Limits the scope of @p crl with a critical Issuing Distribution Point given as the configuration @p scope, such as
+// "onlyuser:TRUE", then signs the CRL again with @p issuer_key.
+bool RestrictScope(X509_CRL* crl, X509* issuer, EVP_PKEY* issuer_key, const std::string& scope)
+{
+    const std::string value = "critical," + scope;
+    if (!AddExtension(issuer, nullptr, crl, NID_issuing_distribution_point, value.c_str()))
+        return false;
+    return X509_CRL_sign(crl, issuer_key, EVP_sha256()) > 0;
+}
+
 std::vector<std::uint8_t> CertificateToDer(X509* certificate)
 {
     unsigned char* buffer = nullptr;
@@ -1563,5 +1573,101 @@ TEST(OpenSslCertPathValidatorTest, CrlOfAnIssuerThatMayNotSignCrlsIsNotUsed)
 
         ASSERT_TRUE(outcome.has_value());
         EXPECT_EQ(outcome->verdict, expectation.second);
+    }
+}
+
+TEST(OpenSslCertPathValidatorTest, CrlOfAnotherScopeDoesNotDisplaceTheCrlThatCoversTheLeaf)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_revoked");
+    RecordProperty("Description",
+                   "A leaf listed in its issuer's CRL for end-entity certificates is reported as kRevoked under both "
+                   "coverage policies, although the issuer also has a higher-numbered CRL for CA certificates that "
+                   "does not list it.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    const auto user_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                          chain.intermediate_key.get(),
+                                          kChainTime - kOneDay,
+                                          kChainTime + kOneDay,
+                                          chain.leaf.get());
+    const auto ca_crl = MakeRevokingCrl(
+        chain.intermediate.get(), chain.intermediate_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    const auto root_crl =
+        MakeRevokingCrl(chain.root.get(), chain.root_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(user_crl.get(), nullptr);
+    ASSERT_NE(ca_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+    ASSERT_TRUE(RestrictScope(user_crl.get(), chain.intermediate.get(), chain.intermediate_key.get(), "onlyuser:TRUE"));
+    ASSERT_TRUE(AddCrlNumber(user_crl.get(), chain.intermediate_key.get(), 1L));
+    ASSERT_TRUE(RestrictScope(ca_crl.get(), chain.intermediate.get(), chain.intermediate_key.get(), "onlyCA:TRUE"));
+    ASSERT_TRUE(AddCrlNumber(ca_crl.get(), chain.intermediate_key.get(), 2L));
+
+    for (const auto coverage : {RevocationCoveragePolicy::kFailClosed, RevocationCoveragePolicy::kBestEffort})
+    {
+        SCOPED_TRACE(static_cast<int>(coverage));
+        PathValidationRequest request = ChainRequest(parser, chain);
+        request.revocation_coverage = coverage;
+        request.crls = {MakeDerCrl(CrlToDer(user_crl.get())),
+                        MakeDerCrl(CrlToDer(ca_crl.get())),
+                        MakeDerCrl(CrlToDer(root_crl.get()))};
+
+        OpenSslCertPathValidator validator;
+        const auto outcome = validator.Validate(request);
+
+        ASSERT_TRUE(outcome.has_value());
+        EXPECT_EQ(outcome->verdict, CertVerifyResult::kRevoked);
+    }
+}
+
+TEST(OpenSslCertPathValidatorTest, CrlOfAnotherScopeIsNotAppliedToTheLeaf)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto__cert_fail_closed, comp_req__crypto__cert_best_effort");
+    RecordProperty("Description",
+                   "A CRL whose scope is limited to CA certificates is not evidence about a leaf, even when it lists "
+                   "the leaf: fail-closed coverage reports kRevocationStatusUnavailable, and best-effort coverage "
+                   "reports kValid with only the root CRL reported as applied.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto chain = MakeChain();
+    ASSERT_NE(chain.leaf.get(), nullptr);
+    // The CA-only CRL lists the leaf, so applying it to the leaf would turn the verdict into kRevoked.
+    const auto ca_crl = MakeRevokingCrl(chain.intermediate.get(),
+                                        chain.intermediate_key.get(),
+                                        kChainTime - kOneDay,
+                                        kChainTime + kOneDay,
+                                        chain.leaf.get());
+    const auto root_crl =
+        MakeRevokingCrl(chain.root.get(), chain.root_key.get(), kChainTime - kOneDay, kChainTime + kOneDay, nullptr);
+    ASSERT_NE(ca_crl.get(), nullptr);
+    ASSERT_NE(root_crl.get(), nullptr);
+    ASSERT_TRUE(RestrictScope(ca_crl.get(), chain.intermediate.get(), chain.intermediate_key.get(), "onlyCA:TRUE"));
+    ASSERT_TRUE(AddCrlNumber(ca_crl.get(), chain.intermediate_key.get(), 2L));
+    ASSERT_TRUE(AddCrlNumber(root_crl.get(), chain.root_key.get(), 7L));
+
+    for (const auto& expectation :
+         {std::make_pair(RevocationCoveragePolicy::kFailClosed, CertVerifyResult::kRevocationStatusUnavailable),
+          std::make_pair(RevocationCoveragePolicy::kBestEffort, CertVerifyResult::kValid)})
+    {
+        SCOPED_TRACE(static_cast<int>(expectation.first));
+        PathValidationRequest request = ChainRequest(parser, chain);
+        request.revocation_coverage = expectation.first;
+        request.crls = {MakeDerCrl(CrlToDer(ca_crl.get())), MakeDerCrl(CrlToDer(root_crl.get()))};
+
+        OpenSslCertPathValidator validator;
+        const auto outcome = validator.Validate(request);
+
+        ASSERT_TRUE(outcome.has_value());
+        EXPECT_EQ(outcome->verdict, expectation.second);
+        if (expectation.first == RevocationCoveragePolicy::kBestEffort)
+        {
+            ASSERT_EQ(outcome->selected_crl_metadata.size(), 1U);
+            EXPECT_EQ(outcome->selected_crl_metadata[0].crl_number, 7U);
+        }
     }
 }
