@@ -175,7 +175,8 @@ Pkcs11MacHandler::InitializeContext(const score::crypto::daemon::common::Initial
         }
 
         m_resolved_key = std::move(*resolved);  // holds in-use flag for session objects
-        m_init_params = init_params;  // Saved so Reset() can restore the key binding.
+        m_bound_key = init_params.bound_key_handler;
+        m_provider_id = init_params.provider_id;
     }
 
     return std::monostate{};
@@ -197,8 +198,11 @@ score::crypto::Expected<std::monostate, score::crypto::daemon::common::DaemonErr
     m_ctx.session = CK_INVALID_HANDLE;
     m_state = StreamOperationState::IDLE;
 
-    // Re-run InitializeContext with the saved params to restore the key binding.
-    return InitializeContext(m_init_params);
+    // With no creation params, InitializeContext() keeps the CTX_CREATE operation mode in m_ctx.
+    common::InitializationParams params{};
+    params.provider_id = m_provider_id;
+    params.bound_key_handler = m_bound_key;
+    return InitializeContext(params);
 }
 
 // ---------------------------------------------------------------------------

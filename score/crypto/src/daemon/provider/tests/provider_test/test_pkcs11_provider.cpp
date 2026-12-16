@@ -931,6 +931,19 @@ TEST_F(Pkcs11ProviderMacTest, VerifyModeChecksTagsInTheToken)
     EXPECT_EQ(verdictOf(Execute(*mac, mac_ops::MAC_SS, {Data(), tagSpan(dataTag_)})), std::optional<bool>{true})
         << "A mismatch ends the stream";
 
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_INIT).has_value());
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_UPDATE, {Data()}).has_value());
+    std::array<std::uint8_t, 32U> notWritten{};
+    const auto finalize =
+        Execute(*mac, mac_ops::MAC_FINALIZE, {score::cpp::span<std::uint8_t>{notWritten.data(), notWritten.size()}});
+    ASSERT_FALSE(finalize.has_value());
+    EXPECT_EQ(finalize.error(), common::DaemonErrorCode::kInvalidOperation);
+    EXPECT_EQ(notWritten, (std::array<std::uint8_t, 32U>{})) << "A verify-mode context writes no tag";
+
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_RESET).has_value());
+    EXPECT_EQ(verdictOf(Execute(*mac, mac_ops::MAC_SS, {Data(), tagSpan(dataTag_)})), std::optional<bool>{true})
+        << "MAC_RESET keeps the key and the verify mode";
+
     mac.reset();
     static_cast<void>(key->Release());
 }
@@ -993,6 +1006,37 @@ TEST_F(Pkcs11ProviderMacTest, SingleShotRunsOnlyWhileNoStreamIsOpen)
             .has_value());
     EXPECT_EQ(streamTag, singleShotTag) << "The rejected single-shots left the stream intact";
     EXPECT_EQ(std::vector<std::uint8_t>(singleShotTag.begin(), singleShotTag.end()), dataTag_);
+
+    mac.reset();
+    static_cast<void>(key->Release());
+}
+
+TEST_F(Pkcs11ProviderMacTest, ResetEndsTheStreamAndKeepsTheKey)
+{
+    auto key = ImportHmacKey(score::crypto::KeyOperationPermission::kMac);
+    ASSERT_NE(key, nullptr);
+    auto mac = CreateBoundMacHandler(*key);
+    ASSERT_NE(mac, nullptr);
+
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_INIT).has_value());
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_UPDATE, {Data()}).has_value());
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_RESET).has_value());
+
+    std::vector<std::uint8_t> singleShotTag(32U);
+    ASSERT_TRUE(Execute(*mac,
+                        mac_ops::MAC_SS,
+                        {Data(), score::cpp::span<std::uint8_t>{singleShotTag.data(), singleShotTag.size()}})
+                    .has_value())
+        << "MAC_RESET leaves the context IDLE";
+    EXPECT_EQ(singleShotTag, dataTag_);
+
+    std::vector<std::uint8_t> streamTag(32U);
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_INIT).has_value());
+    ASSERT_TRUE(Execute(*mac, mac_ops::MAC_UPDATE, {Data()}).has_value());
+    ASSERT_TRUE(
+        Execute(*mac, mac_ops::MAC_FINALIZE, {score::cpp::span<std::uint8_t>{streamTag.data(), streamTag.size()}})
+            .has_value());
+    EXPECT_EQ(streamTag, dataTag_) << "The stream after MAC_RESET carries none of the data fed before it";
 
     mac.reset();
     static_cast<void>(key->Release());

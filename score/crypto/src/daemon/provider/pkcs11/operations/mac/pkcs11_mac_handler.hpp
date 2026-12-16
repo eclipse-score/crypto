@@ -119,7 +119,10 @@ class Pkcs11MacHandler final : public score::crypto::daemon::common::Handler
     ResolvedKey m_resolved_key;
     AlgorithmDescriptor m_algorithm;
     common::StreamOperationState m_state{common::StreamOperationState::IDLE};
-    score::crypto::daemon::common::InitializationParams m_init_params;  ///< saved for Reset()
+    /// Bound key, valid for the life of the context, and nullptr when no key is bound.
+    /// Only this pointer and the provider id are kept, because CTX_CREATE buffer entries dangle after the request.
+    const score::crypto::daemon::key_management::IKeyHandler* m_bound_key{nullptr};
+    common::ProviderId m_provider_id{common::kInvalidProviderId};
 
     static constexpr std::string_view LOG_PREFIX = "[PKCS11_MAC_HANDLER]";
 };

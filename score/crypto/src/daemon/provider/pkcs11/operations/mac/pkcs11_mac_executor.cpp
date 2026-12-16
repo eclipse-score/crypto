@@ -188,8 +188,7 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     StreamOperationState& nextState,
     RequestParameters& request) noexcept
 {
-    // MAC_FINALIZE produces tag bytes — only valid on the sign (kGenerate) path.
-    // The verify path (kVerify) has no equivalent; use MAC_VERIFY instead.
+    // A verify-mode context holds a C_Verify* operation, which cannot produce a tag.
     if (ctx.operation_mode == score::crypto::OperationMode::kVerify)
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidOperation);
@@ -455,10 +454,6 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     std::size_t mac_size,
     score::cpp::span<const std::uint8_t> expected_tag) noexcept
 {
-    // Finalise the ongoing C_Sign* operation (all data was fed via C_SignUpdate)
-    // and compare the computed tag against the expected one using constant-time.
-    // This path is only reached when operation_mode == kGenerate (use_verify == false),
-    // so the key is guaranteed to have CKA_SIGN=true; C_SignFinal will not fail on that basis.
     std::vector<uint8_t> computed(mac_size, 0U);
     CK_ULONG sig_len = static_cast<CK_ULONG>(mac_size);
     const CK_RV rv = m_functionList->C_SignFinal(session, computed.data(), &sig_len);
@@ -518,9 +513,7 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     const uint8_t* expected_tag,
     std::size_t tag_len) noexcept
 {
-    // C_VerifyFinal takes the expected signature directly and returns CKR_OK
-    // if it matches or CKR_SIGNATURE_INVALID otherwise — no tag materialisation
-    // on the daemon side and no timing side-channel via heap comparison.
+    // The token compares the tags, so the computed tag never leaves it.
     return VerdictResponse(
         m_functionList->C_VerifyFinal(session, ToCkBytePtr(expected_tag), static_cast<CK_ULONG>(tag_len)));
 }
