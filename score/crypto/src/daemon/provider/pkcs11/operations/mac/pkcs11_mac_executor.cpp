@@ -29,6 +29,41 @@ using common::ResponseParameters;
 using common::StreamOperationState;
 using score::crypto::daemon::common::DaemonErrorCode;
 using ::score::crypto::daemon::provider::handler::handler_utils::CheckAndGetSpan;
+using ::score::crypto::daemon::provider::handler::handler_utils::ValidateParameterCount;
+
+namespace
+{
+
+/// @brief @p data as the non-const CK_BYTE_PTR that PKCS#11 takes for input it does not modify.
+CK_BYTE_PTR ToCkBytePtr(const std::uint8_t* data) noexcept
+{
+    // MISRA C++:2023 Rule 8.2.3 deviation — PKCS#11 declares pData and pSignature non-const for read-only input.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    return const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(data)));
+}
+
+/// @brief The pData pointer for a single-part PKCS#11 call over @p data.
+/// @return The address of @p empty_input when @p data is empty, since a token may refuse a null pData even with
+///         length 0.
+CK_BYTE_PTR InputPointer(score::cpp::span<const std::uint8_t> data, CK_BYTE& empty_input) noexcept
+{
+    return data.empty() ? &empty_input : ToCkBytePtr(data.data());
+}
+
+/// @brief The MAC_VERIFY response for the result of C_Verify or C_VerifyFinal.
+/// @return A bool verdict for CKR_OK or CKR_SIGNATURE_INVALID, kAlgorithmExecutionFailed for any other result.
+Expected<ResponseParameters, DaemonErrorCode> VerdictResponse(CK_RV rv)
+{
+    if ((rv != CKR_OK) && (rv != CKR_SIGNATURE_INVALID))
+    {
+        return make_unexpected(DaemonErrorCode::kAlgorithmExecutionFailed);
+    }
+    ResponseParameters response;
+    response.push_back(rv == CKR_OK);
+    return response;
+}
+
+}  // namespace
 
 // ---------------------------------------------------------------------------
 // Construction
@@ -125,9 +160,10 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     {
         return make_unexpected(validation.error());
     }
-    if (request.empty())
+    const auto countResult = ValidateParameterCount(request, 1U);
+    if (!countResult.has_value())
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
+        return make_unexpected(countResult.error());
     }
     const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0], true);
     if (!inputSpan.has_value())
@@ -165,9 +201,11 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     {
         return make_unexpected(validation.error());
     }
-    if (request.empty())
+    // request[0] = tag output buffer. Message data arrives only through MAC_UPDATE.
+    const auto countResult = ValidateParameterCount(request, 1U);
+    if (!countResult.has_value())
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
+        return make_unexpected(countResult.error());
     }
     const auto outputSpan = CheckAndGetSpan<uint8_t>(request[0]);
     if (!outputSpan.has_value())
@@ -195,9 +233,10 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     {
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kStreamNotInitialized);
     }
-    if (request.empty())
+    const auto countResult = ValidateParameterCount(request, 1U);
+    if (!countResult.has_value())
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
+        return make_unexpected(countResult.error());
     }
     const auto tagSpan = CheckAndGetSpan<const uint8_t>(request[0]);
     if (!tagSpan.has_value())
@@ -352,12 +391,14 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     std::size_t mac_size,
     RequestParameters& request) noexcept
 {
-    if (request.size() < 2U)
+    const auto countResult = ValidateParameterCount(request, 2U);
+    if (!countResult.has_value())
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
+        return make_unexpected(countResult.error());
     }
 
-    const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0]);
+    // The MAC of an empty message is defined, so empty input is valid.
+    const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0], true);
     if (!inputSpan.has_value())
     {
         return make_unexpected(inputSpan.error());
@@ -374,27 +415,34 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientBufferSize);
     }
 
+    // The handler is IDLE here, so an operation still open on the token is a leftover that would block C_SignInit.
+    const auto leftover = Abort(session, score::crypto::OperationMode::kGenerate);
+    if (!leftover.has_value())
+    {
+        return make_unexpected(leftover.error());
+    }
     auto init_res = ExecuteSignInit(session, mechanism, key_object);
     if (!init_res.has_value())
     {
         return make_unexpected(init_res.error());
     }
 
-    // MISRA C++:2023 Rule 8.2.3 deviation — PKCS#11 C API (C_SignUpdate) requires non-const pPart.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    CK_BYTE_PTR p =
-        const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(inputSpan.value().data())));
-    CK_RV rv = m_functionList->C_SignUpdate(session, p, static_cast<CK_ULONG>(inputSpan.value().size()));
-    if (rv != CKR_OK)
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
-    }
-
+    CK_BYTE emptyInput{0U};
     CK_ULONG sig_len = static_cast<CK_ULONG>(outputSpan.value().size());
-    rv = m_functionList->C_SignFinal(session, static_cast<CK_BYTE_PTR>(outputSpan.value().data()), &sig_len);
+    const CK_RV rv = m_functionList->C_Sign(session,
+                                            InputPointer(inputSpan.value(), emptyInput),
+                                            static_cast<CK_ULONG>(inputSpan.value().size()),
+                                            static_cast<CK_BYTE_PTR>(outputSpan.value().data()),
+                                            &sig_len);
     if (rv != CKR_OK)
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
+        // C_Sign keeps the operation after CKR_BUFFER_TOO_SMALL, and a single-shot leaves none behind.
+        const auto cleanup = Abort(session, score::crypto::OperationMode::kGenerate);
+        if (!cleanup.has_value())
+        {
+            return make_unexpected(cleanup.error());
+        }
+        return make_unexpected(Pkcs11Module::MapErrorReturn(rv));
     }
 
     ResponseParameters response;
@@ -473,23 +521,8 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     // C_VerifyFinal takes the expected signature directly and returns CKR_OK
     // if it matches or CKR_SIGNATURE_INVALID otherwise — no tag materialisation
     // on the daemon side and no timing side-channel via heap comparison.
-    // MISRA C++:2023 Rule 8.2.3 deviation — PKCS#11 C_VerifyFinal pSignature is non-const by spec.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    CK_BYTE_PTR tag_ptr = const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(expected_tag)));
-    const CK_RV rv = m_functionList->C_VerifyFinal(session, tag_ptr, static_cast<CK_ULONG>(tag_len));
-    if (rv == CKR_SIGNATURE_INVALID)
-    {
-        ResponseParameters response;
-        response.push_back(static_cast<std::uint64_t>(0U));  // mismatch
-        return response;
-    }
-    if (rv != CKR_OK)
-    {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
-    }
-    ResponseParameters response;
-    response.push_back(static_cast<std::uint64_t>(1U));  // match
-    return response;
+    return VerdictResponse(
+        m_functionList->C_VerifyFinal(session, ToCkBytePtr(expected_tag), static_cast<CK_ULONG>(tag_len)));
 }
 
 Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkcs11MacExecutor::ExecuteVerifySingleShot(
@@ -499,15 +532,15 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
     std::size_t mac_size,
     RequestParameters& request) noexcept
 {
-    // Symmetric counterpart of ExecuteSignSingleShot for keys with CKA_VERIFY=true.
-    // Uses C_VerifyInit + C_VerifyUpdate + C_VerifyFinal so the comparison is performed
-    // inside the HSM — no tag materialisation on the daemon side.
-    if (request.size() < 2U)
+    // The token compares the tags, so the daemon never computes a tag.
+    const auto countResult = ValidateParameterCount(request, 2U);
+    if (!countResult.has_value())
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInsufficientParameters);
+        return make_unexpected(countResult.error());
     }
 
-    const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0]);
+    // The MAC of an empty message is defined, so empty input is valid.
+    const auto inputSpan = CheckAndGetSpan<const uint8_t>(request[0], true);
     if (!inputSpan.has_value())
     {
         return make_unexpected(inputSpan.error());
@@ -524,23 +557,30 @@ Expected<ResponseParameters, score::crypto::daemon::common::DaemonErrorCode> Pkc
         return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
     }
 
+    // The handler is IDLE here, so an operation still open on the token is a leftover that would block C_VerifyInit.
+    const auto leftover = Abort(session, score::crypto::OperationMode::kVerify);
+    if (!leftover.has_value())
+    {
+        return make_unexpected(leftover.error());
+    }
     auto init_res = ExecuteVerifyInit(session, mechanism, key_object);
     if (!init_res.has_value())
     {
         return make_unexpected(init_res.error());
     }
 
-    // MISRA C++:2023 Rule 8.2.3 deviation — PKCS#11 C API (C_VerifyUpdate) requires non-const pPart.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
-    CK_BYTE_PTR p =
-        const_cast<CK_BYTE_PTR>(static_cast<const CK_BYTE*>(static_cast<const void*>(inputSpan.value().data())));
-    const CK_RV rv_upd = m_functionList->C_VerifyUpdate(session, p, static_cast<CK_ULONG>(inputSpan.value().size()));
-    if (rv_upd != CKR_OK)
+    CK_BYTE emptyInput{0U};
+    // C_Verify ends the operation whatever it returns.
+    const CK_RV rv = m_functionList->C_Verify(session,
+                                              InputPointer(inputSpan.value(), emptyInput),
+                                              static_cast<CK_ULONG>(inputSpan.value().size()),
+                                              ToCkBytePtr(tagSpan.value().data()),
+                                              static_cast<CK_ULONG>(tagSpan.value().size()));
+    if ((rv != CKR_OK) && (rv != CKR_SIGNATURE_INVALID))
     {
-        return make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAlgorithmExecutionFailed);
+        return make_unexpected(Pkcs11Module::MapErrorReturn(rv));
     }
-
-    return ExecuteVerifyFinal(session, tagSpan.value().data(), tagSpan.value().size());
+    return VerdictResponse(rv);
 }
 
 }  // namespace score::crypto::daemon::provider::pkcs11

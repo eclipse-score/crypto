@@ -57,7 +57,16 @@ Expected<ResponseParameters, DaemonErrorCode> MacExecutor::Execute(ScoreMacHandl
         {
             return make_unexpected(DaemonErrorCode::kOperationInProgress);
         }
-        return ExecuteSingleShot(handler, request);
+        return (handler.GetOperationMode() == score::crypto::OperationMode::kVerify)
+                   ? ExecuteVerifySingleShot(handler, request)
+                   : ExecuteSingleShot(handler, request);
+    }
+
+    // A verify-mode context never hands out a tag, so it checks one with MAC_VERIFY instead.
+    if ((operationId.operationAction == handler::mac_handler_operations::MAC_FINALIZE) &&
+        (handler.GetOperationMode() == score::crypto::OperationMode::kVerify))
+    {
+        return make_unexpected(DaemonErrorCode::kInvalidOperation);
     }
 
     if (operationId.operationAction == handler::mac_handler_operations::MAC_VERIFY)
@@ -165,14 +174,11 @@ Expected<std::monostate, DaemonErrorCode> MacExecutor::ExecuteUpdate(ScoreMacHan
 Expected<ResponseParameters, DaemonErrorCode> MacExecutor::ExecuteFinalize(ScoreMacHandler& handler,
                                                                            RequestParameters& request)
 {
-    // request[0] = tag output buffer, request[1] = optional final data chunk
-    if (request.empty())
+    // request[0] = tag output buffer. Message data arrives only through MAC_UPDATE.
+    const auto countResult = ValidateParameterCount(request, 1U);
+    if (!countResult.has_value())
     {
-        return make_unexpected(DaemonErrorCode::kInsufficientParameters);
-    }
-    if (request.size() > 2U)
-    {
-        return make_unexpected(DaemonErrorCode::kInvalidArgument);
+        return make_unexpected(countResult.error());
     }
 
     const auto tagSpan = CheckAndGetSpan<std::uint8_t>(request[0]);
@@ -180,24 +186,9 @@ Expected<ResponseParameters, DaemonErrorCode> MacExecutor::ExecuteFinalize(Score
     {
         return make_unexpected(tagSpan.error());
     }
-    // Rejected before the trailing chunk enters the stream, so a retry with a larger buffer sees the same input.
     if (tagSpan.value().size() < handler.GetMacSize())
     {
         return make_unexpected(DaemonErrorCode::kInsufficientBufferSize);
-    }
-
-    if (request.size() > 1U)
-    {
-        const auto finalData = CheckAndGetSpan<const std::uint8_t>(request[1], true);
-        if (!finalData.has_value())
-        {
-            return make_unexpected(finalData.error());
-        }
-        auto update = handler.UpdateMac(finalData.value());
-        if (!update.has_value())
-        {
-            return make_unexpected(update.error());
-        }
     }
 
     return ToSizeResponse(handler.FinalizeMac(tagSpan.value()));
@@ -252,6 +243,42 @@ Expected<ResponseParameters, DaemonErrorCode> MacExecutor::ExecuteSingleShot(Sco
     }
 
     return ToSizeResponse(handler.SingleShotMac(dataSpan.value(), tagSpan.value()));
+}
+
+Expected<ResponseParameters, DaemonErrorCode> MacExecutor::ExecuteVerifySingleShot(ScoreMacHandler& handler,
+                                                                                   RequestParameters& request)
+{
+    // request[0] = data, request[1] = expected tag
+    const auto countResult = ValidateParameterCount(request, 2U);
+    if (!countResult.has_value())
+    {
+        return make_unexpected(countResult.error());
+    }
+
+    const auto dataSpan = CheckAndGetSpan<const std::uint8_t>(request[0], true);
+    if (!dataSpan.has_value())
+    {
+        return make_unexpected(dataSpan.error());
+    }
+    const auto tagSpan = CheckAndGetSpan<const std::uint8_t>(request[1]);
+    if (!tagSpan.has_value())
+    {
+        return make_unexpected(tagSpan.error());
+    }
+    if (tagSpan.value().size() != handler.GetMacSize())
+    {
+        return make_unexpected(DaemonErrorCode::kInvalidArgument);
+    }
+
+    auto matches = handler.SingleShotVerifyMac(dataSpan.value(), tagSpan.value());
+    if (!matches.has_value())
+    {
+        return make_unexpected(matches.error());
+    }
+
+    ResponseParameters response;
+    response.push_back(matches.value());
+    return response;
 }
 
 Expected<ResponseParameters, DaemonErrorCode> MacExecutor::GetMacSize(const ScoreMacHandler& handler,

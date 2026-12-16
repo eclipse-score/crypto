@@ -97,6 +97,7 @@ OpenSslHmacHandler::InitializeContext(const ::score::crypto::daemon::common::Ini
             ::score::crypto::daemon::common::DaemonErrorCode::kUnsupportedAlgorithm);
     }
 
+    ExtractOperationMode(init_params);
     m_state = StreamOperationState::IDLE;
 
     // Fetch the EVP_MAC object for HMAC and allocate context.
@@ -188,8 +189,7 @@ OpenSslHmacHandler::ResolveKey() const noexcept
 {
     if (m_bound_key == nullptr)
     {
-        return ::score::crypto::make_unexpected(
-            ::score::crypto::daemon::common::DaemonErrorCode::kStreamNotInitialized);
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kKeySlotEmpty);
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) — type tag verified in InitializeContext
     const auto* openssl_key =
@@ -198,8 +198,7 @@ OpenSslHmacHandler::ResolveKey() const noexcept
     key.bytes = openssl_key->GetRawKeyBytes(key.length);
     if (key.bytes == nullptr || key.length == 0U)
     {
-        return ::score::crypto::make_unexpected(
-            ::score::crypto::daemon::common::DaemonErrorCode::kStreamNotInitialized);
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kKeySlotEmpty);
     }
     key.digest_name = GetDigestName();
     if (key.digest_name == nullptr)
@@ -212,7 +211,7 @@ OpenSslHmacHandler::ResolveKey() const noexcept
 
 ::score::crypto::Expected<std::monostate, ::score::crypto::daemon::common::DaemonErrorCode> OpenSslHmacHandler::Reset()
 {
-    // InitializeContext() reads only the provider id and the bound key.
+    // InitializeContext() reads only the provider id and the bound key, and keeps the operation mode.
     ::score::crypto::daemon::common::InitializationParams params{};
     params.provider_id = m_provider_id;
     params.bound_key_handler = m_bound_key;
@@ -322,6 +321,30 @@ OpenSslHmacHandler::FinalizeMacInternal(score::cpp::span<std::uint8_t> tag)
     AllocateOutputBuffer(GetMacSize());
     const auto out_len =
         FinalizeMacInternal(score::cpp::span<std::uint8_t>{m_output_buffer.data(), m_output_buffer.size()});
+    if (!out_len.has_value())
+    {
+        OPENSSL_cleanse(m_output_buffer.data(), m_output_buffer.size());
+        return ::score::crypto::make_unexpected(out_len.error());
+    }
+
+    // Constant-time comparison.
+    const int match = CRYPTO_memcmp(m_output_buffer.data(), expected_tag.data(), out_len.value());
+    OPENSSL_cleanse(m_output_buffer.data(), m_output_buffer.size());
+    return match == 0;
+}
+
+::score::crypto::Expected<bool, ::score::crypto::daemon::common::DaemonErrorCode>
+OpenSslHmacHandler::SingleShotVerifyMac(score::cpp::span<const std::uint8_t> data,
+                                        score::cpp::span<const std::uint8_t> expected_tag)
+{
+    if (expected_tag.size() != GetMacSize())
+    {
+        return ::score::crypto::make_unexpected(::score::crypto::daemon::common::DaemonErrorCode::kInvalidArgument);
+    }
+
+    AllocateOutputBuffer(GetMacSize());
+    const auto out_len =
+        SingleShotMac(data, score::cpp::span<std::uint8_t>{m_output_buffer.data(), m_output_buffer.size()});
     if (!out_len.has_value())
     {
         OPENSSL_cleanse(m_output_buffer.data(), m_output_buffer.size());

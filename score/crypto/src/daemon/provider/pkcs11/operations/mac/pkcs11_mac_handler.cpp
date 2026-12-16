@@ -239,7 +239,7 @@ score::crypto::Expected<ResponseParameters, score::crypto::daemon::common::Daemo
     {
         score::mw::log::LogError() << LOG_PREFIX
                                    << "Execute: no key bound - call InitializeContext with keyOpaqueId first";
-        return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kStreamNotInitialized);
+        return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kKeySlotEmpty);
     }
 
     StreamOperationState nextState{m_state};

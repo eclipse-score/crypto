@@ -56,16 +56,15 @@ inline constexpr OperationAction MAC_INIT = 1;
 // Effect:   Calls UpdateMac(data), processes data into stream, transitions state INITIALIZED/ACTIVE → ACTIVE
 inline constexpr OperationAction MAC_UPDATE = 2;
 
-// TODO: Do we need here a final chunk?
-
 // MAC_FINALIZE
 // Request:  data_node_id = context_id,
 //           param[0]: DataBuffer — output buffer for MAC tag (modified in-place, must be SHM region)
-//           param[1]: optional DataBuffer — final data chunk to include
+//           Message data arrives only through MAC_UPDATE, and any further parameter is rejected with kInvalidArgument.
 // Response: status_code (SUCCESS/error)
 //           param[0]: uint64_t — MAC tag length in bytes (MAC bytes written to request param[0])
 // Effect:   Calls FinalizeMac(), computes final MAC into param[0] buffer, clears stream context, transitions state →
 // IDLE
+// Note:     A verify-mode context rejects MAC_FINALIZE with kInvalidOperation and checks a tag with MAC_VERIFY.
 inline constexpr OperationAction MAC_FINALIZE = 3;
 
 // MAC_VERIFY
@@ -94,11 +93,15 @@ inline constexpr OperationAction MAC_RESET = 6;
 
 // MAC_SS (Single-Shot MAC)
 // Request:  data_node_id = context_id,
-//           param[0]: DataBuffer — data to MAC
-//           param[1]: DataBuffer — output buffer for MAC tag (modified in-place)
+//           param[0]: DataBuffer — data to MAC, may be empty
+//           param[1]: DataBuffer — generate mode: output buffer for MAC tag (modified in-place)
+//                                  verify mode: expected MAC tag, exactly the MAC size
 // Response: status_code (SUCCESS/error)
-//           param[0]: uint64_t — MAC tag length in bytes (MAC bytes written to request param[1])
-// Effect:   Calls SingleShotMac(), requires IDLE state, rejected with kOperationInProgress after MAC_INIT or MAC_UPDATE
+//           param[0]: generate mode: uint64_t — MAC tag length in bytes (MAC bytes written to request param[1])
+//                     verify mode: bool — true if the tag matches
+// Effect:   Computes or verifies the MAC over param[0] without a stream, requires IDLE state, rejected with
+//           kOperationInProgress after MAC_INIT or MAC_UPDATE
+// Note:     The CTX_CREATE ContextMode selects generate or verify.
 inline constexpr OperationAction MAC_SS = 7;
 
 inline constexpr OperationAction MAC_CUSTOM_OP_START = 1 << (std::numeric_limits<OperationAction>::digits - 1);

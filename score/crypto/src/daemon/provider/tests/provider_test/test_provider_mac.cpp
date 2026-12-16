@@ -16,11 +16,13 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <variant>
 #include <vector>
 
 #include "score/crypto/src/daemon/common/actors.hpp"
 #include "score/crypto/src/daemon/common/algorithm_catalog.hpp"
+#include "score/crypto/src/daemon/common/context/context_mode.hpp"
 #include "score/crypto/src/daemon/common/context/handler_init_params.hpp"
 #include "score/crypto/src/daemon/common/types.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/i_key_factory.hpp"
@@ -31,6 +33,7 @@
 #include "score/crypto/src/daemon/provider/i_provider.hpp"
 #include "score/crypto/src/daemon/provider/score_provider/openssl/provider_openssl.hpp"
 #include "score/crypto/types/key.hpp"
+#include "score/tests/utility/test_utility.hpp"
 
 namespace common = score::crypto::daemon::common;
 namespace key_management = score::crypto::daemon::key_management;
@@ -46,21 +49,39 @@ using ExecuteResult = score::crypto::Expected<common::ResponseParameters, common
 
 constexpr std::size_t kTagSize = 32U;
 
-// Bytes 0x01..0x20, imported as an HMAC-SHA256 key.
-constexpr std::array<std::uint8_t, 32U> kKey = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
-                                                0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
-                                                0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20};
+/// Reads @p name from the shared MAC test vectors, which score/tests/test_vectors/mac/reference.md describes.
+Bytes ReadVector(const char* name)
+{
+    return tests::utility::read_bin(std::string{"score/tests/test_vectors/mac/"} + name);
+}
 
-// HMAC-SHA256(kKey, "abc").
-const Bytes kTagAbc = {0xa2, 0x1b, 0x1f, 0x5d, 0x4c, 0xf4, 0xf7, 0x3a, 0x4d, 0xd9, 0x39, 0x75, 0x0f, 0x7a, 0x06, 0x6a,
-                       0x7f, 0x98, 0xcc, 0x13, 0x1c, 0xb1, 0x6a, 0x66, 0x92, 0x75, 0x90, 0x21, 0xcf, 0xab, 0x81, 0x81};
+/// The HMAC-SHA256 key every vector uses.
+const Bytes& KeyBytes()
+{
+    static const Bytes bytes = ReadVector("key_aes_256.key");
+    return bytes;
+}
 
-// HMAC-SHA256(kKey, "").
-const Bytes kTagEmpty = {0x46, 0x24, 0x76, 0xa8, 0x97, 0xdd, 0xfd, 0xbd, 0x40, 0xd1, 0x42,
-                         0x0e, 0x08, 0xa5, 0xbc, 0xfe, 0xeb, 0x25, 0xc3, 0xe2, 0xad, 0xe6,
-                         0xa0, 0xa9, 0x08, 0x3b, 0x32, 0x7b, 0x9e, 0xf9, 0xfc, 0xa1};
+/// "Hello, World!"
+const Bytes& Message()
+{
+    static const Bytes bytes = ReadVector("input_hello_world.bin");
+    return bytes;
+}
 
-const Bytes kAbc = {'a', 'b', 'c'};
+/// HMAC-SHA256(KeyBytes(), Message()).
+const Bytes& MessageTag()
+{
+    static const Bytes bytes = ReadVector("hmac_sha256_hello_world.bin");
+    return bytes;
+}
+
+/// HMAC-SHA256(KeyBytes(), "").
+const Bytes& EmptyTag()
+{
+    static const Bytes bytes = ReadVector("hmac_sha256_empty.bin");
+    return bytes;
+}
 
 score::cpp::span<const std::uint8_t> In(const std::uint8_t* data, std::size_t size)
 {
@@ -113,8 +134,9 @@ class ProviderMacTest : public ::testing::Test
         ASSERT_NE(key_factory, nullptr);
 
         key_management::KeyImportRequest request{};
-        request.key_data = kKey.data();
-        request.key_data_size = kKey.size();
+        ASSERT_FALSE(KeyBytes().empty());
+        request.key_data = KeyBytes().data();
+        request.key_data_size = KeyBytes().size();
         request.algorithm = Algorithm();
         request.permissions = score::crypto::KeyOperationPermission::kMac;
         auto imported = key_factory->ImportKey(request);
@@ -138,6 +160,11 @@ class ProviderMacTest : public ::testing::Test
 
     void SetUp() override
     {
+        // A missing vector file reads as empty, and the tests index into the message and the tags.
+        ASSERT_EQ(KeyBytes().size(), 32U);
+        ASSERT_GT(Message().size(), 1U);
+        ASSERT_EQ(MessageTag().size(), kTagSize);
+        ASSERT_EQ(EmptyTag().size(), kTagSize);
         mac_ = CreateHandler();
         ASSERT_NE(mac_, nullptr);
         ASSERT_TRUE(mac_->InitializeContext(BoundKeyParams()).has_value());
@@ -167,6 +194,15 @@ class ProviderMacTest : public ::testing::Test
         return params;
     }
 
+    /// BoundKeyParams() with the CTX_CREATE ContextMode byte for @p mode at common::kContextModeParamIndex.
+    static common::InitializationParams BoundKeyParams(score::crypto::OperationMode mode)
+    {
+        auto params = BoundKeyParams();
+        params.context_creation_params.assign(common::kContextModeParamIndex, std::uint64_t{0U});
+        params.context_creation_params.push_back(static_cast<std::uint8_t>(common::ToContextMode(mode)));
+        return params;
+    }
+
     static ExecuteResult Execute(common::Handler& mac,
                                  common::OperationAction action,
                                  common::RequestParameters request = {})
@@ -179,14 +215,14 @@ class ProviderMacTest : public ::testing::Test
         return Execute(*mac_, action, std::move(request));
     }
 
-    /// Runs INIT, UPDATE("abc") and FINALIZE on @p mac and expects the known tag.
+    /// Runs INIT, UPDATE(Message()) and FINALIZE on @p mac and expects MessageTag().
     static void ExpectStreamProducesKnownTag(common::Handler& mac)
     {
         ASSERT_TRUE(Execute(mac, mac_ops::MAC_INIT).has_value());
-        ASSERT_TRUE(Execute(mac, mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+        ASSERT_TRUE(Execute(mac, mac_ops::MAC_UPDATE, {In(Message())}).has_value());
         Bytes tag(kTagSize);
         ExpectSize(Execute(mac, mac_ops::MAC_FINALIZE, {Out(tag)}), kTagSize);
-        EXPECT_EQ(tag, kTagAbc);
+        EXPECT_EQ(tag, MessageTag());
     }
 
     static std::shared_ptr<provider::IProvider> provider_;
@@ -200,90 +236,78 @@ key_management::IKeyHandler::Sptr ProviderMacTest::key_;
 TEST_F(ProviderMacTest, SingleShotProducesKnownTag)
 {
     Bytes tag(kTagSize);
-    ExpectSize(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
+    ExpectSize(Execute(mac_ops::MAC_SS, {In(Message()), Out(tag)}), kTagSize);
+    EXPECT_EQ(tag, MessageTag());
 }
 
 TEST_F(ProviderMacTest, SingleShotOverEmptyMessageProducesKnownTag)
 {
     Bytes tag(kTagSize);
     ExpectSize(Execute(mac_ops::MAC_SS, {In(nullptr, 0U), Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagEmpty);
+    EXPECT_EQ(tag, EmptyTag());
 }
 
 TEST_F(ProviderMacTest, StreamingAcrossChunksProducesKnownTag)
 {
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc.data(), 1U)}).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc.data() + 1U, 2U)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message().data(), 1U)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message().data() + 1U, Message().size() - 1U)}).has_value());
 
     Bytes tag(kTagSize);
     ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
+    EXPECT_EQ(tag, MessageTag());
 }
 
-TEST_F(ProviderMacTest, FinalizeIncludesTrailingChunk)
+TEST_F(ProviderMacTest, FinalizeRejectsADataChunkAndKeepsStream)
 {
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc.data(), 1U)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
 
     Bytes tag(kTagSize);
-    ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag), In(kAbc.data() + 1U, 2U)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
-}
+    ExpectError(Execute(mac_ops::MAC_FINALIZE, {Out(tag), In(Message())}), common::DaemonErrorCode::kInvalidArgument);
 
-TEST_F(ProviderMacTest, FinalizeRejectsShortTagBeforeTrailingChunkSoRetrySucceeds)
-{
-    ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc.data(), 1U)}).has_value());
-
-    Bytes short_tag(kTagSize - 1U);
-    ExpectError(Execute(mac_ops::MAC_FINALIZE, {Out(short_tag), In(kAbc.data() + 1U, 2U)}),
-                common::DaemonErrorCode::kInsufficientBufferSize);
-
-    Bytes tag(kTagSize);
-    ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag), In(kAbc.data() + 1U, 2U)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
+    ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag)}), kTagSize);
+    EXPECT_EQ(tag, MessageTag());
 }
 
 TEST_F(ProviderMacTest, FinalizeRejectsShortTagAndKeepsStream)
 {
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
 
     Bytes short_tag(kTagSize - 1U);
     ExpectError(Execute(mac_ops::MAC_FINALIZE, {Out(short_tag)}), common::DaemonErrorCode::kInsufficientBufferSize);
 
     Bytes tag(kTagSize);
     ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
+    EXPECT_EQ(tag, MessageTag());
 }
 
 TEST_F(ProviderMacTest, VerifyAcceptsMatchingTagAndRejectsTamperedTag)
 {
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
-    ExpectVerdict(Execute(mac_ops::MAC_VERIFY, {In(kTagAbc)}), true);
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
+    ExpectVerdict(Execute(mac_ops::MAC_VERIFY, {In(MessageTag())}), true);
 
-    auto tampered = kTagAbc;
+    auto tampered = MessageTag();
     tampered[0U] ^= 0x01U;
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
     ExpectVerdict(Execute(mac_ops::MAC_VERIFY, {In(tampered)}), false);
 }
 
 TEST_F(ProviderMacTest, VerifyRejectsWrongLengthTagAndKeepsStream)
 {
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
 
-    const Bytes short_tag(kTagAbc.begin(), kTagAbc.end() - 1);
-    Bytes long_tag = kTagAbc;
+    const Bytes short_tag(MessageTag().begin(), MessageTag().end() - 1);
+    Bytes long_tag = MessageTag();
     long_tag.push_back(0x00U);
     ExpectError(Execute(mac_ops::MAC_VERIFY, {In(short_tag)}), common::DaemonErrorCode::kInvalidArgument);
     ExpectError(Execute(mac_ops::MAC_VERIFY, {In(long_tag)}), common::DaemonErrorCode::kInvalidArgument);
 
-    ExpectVerdict(Execute(mac_ops::MAC_VERIFY, {In(kTagAbc)}), true);
+    ExpectVerdict(Execute(mac_ops::MAC_VERIFY, {In(MessageTag())}), true);
 }
 
 TEST_F(ProviderMacTest, GetSizeReportsTagLength)
@@ -296,9 +320,10 @@ TEST_F(ProviderMacTest, SingleShotRejectsMalformedRequests)
     Bytes tag(kTagSize);
     Bytes short_tag(kTagSize - 1U);
 
-    ExpectError(Execute(mac_ops::MAC_SS, {In(kAbc)}), common::DaemonErrorCode::kInsufficientParameters);
-    ExpectError(Execute(mac_ops::MAC_SS, {In(kAbc), In(tag)}), common::DaemonErrorCode::kInvalidDataType);
-    ExpectError(Execute(mac_ops::MAC_SS, {In(kAbc), Out(short_tag)}), common::DaemonErrorCode::kInsufficientBufferSize);
+    ExpectError(Execute(mac_ops::MAC_SS, {In(Message())}), common::DaemonErrorCode::kInsufficientParameters);
+    ExpectError(Execute(mac_ops::MAC_SS, {In(Message()), In(tag)}), common::DaemonErrorCode::kInvalidDataType);
+    ExpectError(Execute(mac_ops::MAC_SS, {In(Message()), Out(short_tag)}),
+                common::DaemonErrorCode::kInsufficientBufferSize);
 }
 
 TEST_F(ProviderMacTest, RejectsMalformedStreamingRequestsAndKeepsStream)
@@ -306,66 +331,67 @@ TEST_F(ProviderMacTest, RejectsMalformedStreamingRequestsAndKeepsStream)
     Bytes tag(kTagSize);
     const std::uint64_t scalar{1U};
 
-    ExpectError(Execute(mac_ops::MAC_INIT, {In(kAbc), In(kAbc)}), common::DaemonErrorCode::kInvalidArgument);
+    ExpectError(Execute(mac_ops::MAC_INIT, {In(Message()), In(Message())}), common::DaemonErrorCode::kInvalidArgument);
     ExpectError(Execute(mac_ops::MAC_INIT, {scalar}), common::DaemonErrorCode::kInvalidDataType);
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
 
-    ExpectError(Execute(mac_ops::MAC_UPDATE, {In(kAbc), In(kAbc)}), common::DaemonErrorCode::kInvalidArgument);
+    ExpectError(Execute(mac_ops::MAC_UPDATE, {In(Message()), In(Message())}),
+                common::DaemonErrorCode::kInvalidArgument);
     ExpectError(Execute(mac_ops::MAC_UPDATE, {scalar}), common::DaemonErrorCode::kInvalidDataType);
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
 
     ExpectError(Execute(mac_ops::MAC_FINALIZE, {}), common::DaemonErrorCode::kInsufficientParameters);
-    ExpectError(Execute(mac_ops::MAC_FINALIZE, {Out(tag), In(kAbc), In(kAbc)}),
+    ExpectError(Execute(mac_ops::MAC_FINALIZE, {Out(tag), In(Message()), In(Message())}),
                 common::DaemonErrorCode::kInvalidArgument);
     ExpectError(Execute(mac_ops::MAC_FINALIZE, {In(tag)}), common::DaemonErrorCode::kInvalidDataType);
-    ExpectError(Execute(mac_ops::MAC_FINALIZE, {Out(tag), scalar}), common::DaemonErrorCode::kInvalidDataType);
+    ExpectError(Execute(mac_ops::MAC_FINALIZE, {Out(tag), scalar}), common::DaemonErrorCode::kInvalidArgument);
 
     ExpectError(Execute(mac_ops::MAC_VERIFY, {}), common::DaemonErrorCode::kInsufficientParameters);
     ExpectError(Execute(mac_ops::MAC_VERIFY, {scalar}), common::DaemonErrorCode::kInvalidDataType);
 
     ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
+    EXPECT_EQ(tag, MessageTag());
 }
 
 TEST_F(ProviderMacTest, SingleShotIsRejectedWhileAStreamIsOpenAndLeavesTheStreamIntact)
 {
     Bytes tag(kTagSize);
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ExpectError(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), common::DaemonErrorCode::kOperationInProgress);
+    ExpectError(Execute(mac_ops::MAC_SS, {In(Message()), Out(tag)}), common::DaemonErrorCode::kOperationInProgress);
 
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
-    ExpectError(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), common::DaemonErrorCode::kOperationInProgress);
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
+    ExpectError(Execute(mac_ops::MAC_SS, {In(Message()), Out(tag)}), common::DaemonErrorCode::kOperationInProgress);
 
     ExpectSize(Execute(mac_ops::MAC_FINALIZE, {Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
+    EXPECT_EQ(tag, MessageTag());
 }
 
 TEST_F(ProviderMacTest, UpdateWithoutInitIsRejected)
 {
-    ExpectError(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}), common::DaemonErrorCode::kInvalidStreamOperation);
+    ExpectError(Execute(mac_ops::MAC_UPDATE, {In(Message())}), common::DaemonErrorCode::kInvalidStreamOperation);
 }
 
 TEST_F(ProviderMacTest, ResetEndsTheStreamAndKeepsTheKey)
 {
     ASSERT_TRUE(Execute(mac_ops::MAC_INIT).has_value());
-    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(kAbc)}).has_value());
+    ASSERT_TRUE(Execute(mac_ops::MAC_UPDATE, {In(Message())}).has_value());
     ASSERT_TRUE(Execute(mac_ops::MAC_RESET).has_value());
 
     Bytes tag(kTagSize);
-    ExpectSize(Execute(mac_ops::MAC_SS, {In(kAbc), Out(tag)}), kTagSize);
-    EXPECT_EQ(tag, kTagAbc);
+    ExpectSize(Execute(mac_ops::MAC_SS, {In(Message()), Out(tag)}), kTagSize);
+    EXPECT_EQ(tag, MessageTag());
     ExpectStreamProducesKnownTag(*mac_);
 }
 
 TEST_F(ProviderMacTest, SingleShotThenStreamingOnSameHandler)
 {
     Bytes first(kTagSize);
-    ExpectSize(Execute(mac_ops::MAC_SS, {In(kAbc), Out(first)}), kTagSize);
-    EXPECT_EQ(first, kTagAbc);
+    ExpectSize(Execute(mac_ops::MAC_SS, {In(Message()), Out(first)}), kTagSize);
+    EXPECT_EQ(first, MessageTag());
 
     Bytes second(kTagSize);
-    ExpectSize(Execute(mac_ops::MAC_SS, {In(kAbc), Out(second)}), kTagSize);
-    EXPECT_EQ(second, kTagAbc);
+    ExpectSize(Execute(mac_ops::MAC_SS, {In(Message()), Out(second)}), kTagSize);
+    EXPECT_EQ(second, MessageTag());
 
     ExpectStreamProducesKnownTag(*mac_);
 }
@@ -379,13 +405,40 @@ TEST_F(ProviderMacTest, WithoutBoundKeyIsRejectedAndResetDoesNotBindOne)
     ASSERT_TRUE(unbound->InitializeContext(params).has_value());
 
     Bytes tag(kTagSize);
-    ExpectError(Execute(*unbound, mac_ops::MAC_SS, {In(kAbc), Out(tag)}),
-                common::DaemonErrorCode::kStreamNotInitialized);
+    ExpectError(Execute(*unbound, mac_ops::MAC_SS, {In(Message()), Out(tag)}), common::DaemonErrorCode::kKeySlotEmpty);
 
     ASSERT_TRUE(Execute(*unbound, mac_ops::MAC_RESET).has_value());
-    ExpectError(Execute(*unbound, mac_ops::MAC_INIT), common::DaemonErrorCode::kStreamNotInitialized);
-    ExpectError(Execute(*unbound, mac_ops::MAC_SS, {In(kAbc), Out(tag)}),
-                common::DaemonErrorCode::kStreamNotInitialized);
+    ExpectError(Execute(*unbound, mac_ops::MAC_INIT), common::DaemonErrorCode::kKeySlotEmpty);
+    ExpectError(Execute(*unbound, mac_ops::MAC_SS, {In(Message()), Out(tag)}), common::DaemonErrorCode::kKeySlotEmpty);
+}
+
+TEST_F(ProviderMacTest, VerifyModeSingleShotReturnsAVerdictAndFinalizeIsRejected)
+{
+    auto verifier = CreateHandler();
+    ASSERT_NE(verifier, nullptr);
+    ASSERT_TRUE(verifier->InitializeContext(BoundKeyParams(score::crypto::OperationMode::kVerify)).has_value());
+
+    auto tampered = MessageTag();
+    tampered[0U] ^= 0x01U;
+    ExpectVerdict(Execute(*verifier, mac_ops::MAC_SS, {In(Message()), In(MessageTag())}), true);
+    ExpectVerdict(Execute(*verifier, mac_ops::MAC_SS, {In(nullptr, 0U), In(EmptyTag())}), true);
+    ExpectVerdict(Execute(*verifier, mac_ops::MAC_SS, {In(Message()), In(tampered)}), false);
+
+    const Bytes short_tag(MessageTag().begin(), MessageTag().end() - 1);
+    ExpectError(Execute(*verifier, mac_ops::MAC_SS, {In(Message()), In(short_tag)}),
+                common::DaemonErrorCode::kInvalidArgument);
+    ExpectError(Execute(*verifier, mac_ops::MAC_SS, {In(Message())}), common::DaemonErrorCode::kInsufficientParameters);
+
+    ASSERT_TRUE(Execute(*verifier, mac_ops::MAC_INIT).has_value());
+    ASSERT_TRUE(Execute(*verifier, mac_ops::MAC_UPDATE, {In(Message())}).has_value());
+    Bytes tag(kTagSize);
+    ExpectError(Execute(*verifier, mac_ops::MAC_FINALIZE, {Out(tag)}), common::DaemonErrorCode::kInvalidOperation);
+    EXPECT_EQ(tag, Bytes(kTagSize)) << "A verify-mode context hands out no tag";
+    ExpectVerdict(Execute(*verifier, mac_ops::MAC_VERIFY, {In(MessageTag())}), true);
+
+    // Reset keeps the operation mode.
+    ASSERT_TRUE(Execute(*verifier, mac_ops::MAC_RESET).has_value());
+    ExpectVerdict(Execute(*verifier, mac_ops::MAC_SS, {In(Message()), In(MessageTag())}), true);
 }
 
 TEST_F(ProviderMacTest, HmacInitRejectsIv)

@@ -352,7 +352,7 @@ provider=SOFTWARE, key_node_id=key_ref_node_id)``:
      verified.
    - Calls ``GetRawKeyBytes(key_len)`` to obtain a direct pointer to the
      heap-allocated key material.
-   - Keeps the bound key pointer and leaves the context ``IDLE``.
+   - Keeps the bound key pointer, reads the operation mode from the CTX_CREATE ``ContextMode``, and leaves the context ``IDLE``.
    - ``InitMac()`` calls ``EVP_MAC_init(m_ctx, key_bytes, key_len, params)``, with ``OSSL_PARAM`` selecting the digest, on ``MAC_INIT``.
      A later ``MAC_INIT`` re-initializes the context without fetching the MAC object again.
 
@@ -389,7 +389,8 @@ Each ``Update`` becomes ``MAC_UPDATE``:
 
 1. ``MacExecutor`` validates ``STREAM_INITIALIZED/ACTIVE → IDLE`` transition,
    resolves the tag buffer and rejects one smaller than ``GetMacSize()``.
-   An optional trailing chunk in ``param[1]`` is then fed through ``UpdateMac``.
+   ``MAC_FINALIZE`` takes only the tag buffer, and message data arrives only through ``MAC_UPDATE``.
+   A verify-mode context rejects ``MAC_FINALIZE`` with ``kInvalidOperation``.
 2. ``OpenSslHmacHandler::FinalizeMac(tag)`` → ``EVP_MAC_final(m_ctx, output,
    &hmac_len, buf_len)`` writes the 32-byte HMAC-SHA256 tag into the
    client-provided shared-memory buffer and returns its length.

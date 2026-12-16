@@ -38,7 +38,7 @@ class Pkcs11Module;
 ///   MAC_UPDATE  → C_SignUpdate
 ///   MAC_FINALIZE → C_SignFinal  (returns MAC bytes)
 ///   MAC_VERIFY  → C_SignFinal  + constant-time compare with expected tag
-///   MAC_SS      → C_SignInit + C_SignUpdate + C_SignFinal (single-shot)
+///   MAC_SS      → C_SignInit + C_Sign, or C_VerifyInit + C_Verify in verify mode
 ///
 /// ### Key usage and verify path
 ///   The current streaming verify path (Init → Update → Verify) feeds data via
@@ -156,8 +156,11 @@ class Pkcs11MacExecutor final
         CK_SESSION_HANDLE session,
         score::cpp::span<std::uint8_t> tag) noexcept;
 
-    /// @brief Perform a complete single-shot sign: C_SignInit + C_SignUpdate + C_SignFinal.
-    ///        Data buffer in request[0], output in request[1].
+    /// @brief Single-shot MAC with the single-part API: C_SignInit + C_Sign.
+    ///        Data in request[0], which may be empty, and the tag output buffer in request[1].
+    ///        A sign operation left open on the token is ended before C_SignInit.
+    /// @return The tag length C_Sign reports, kInsufficientBufferSize for a buffer below @p mac_size, or the mapped
+    ///         token error when C_Sign fails.
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteSignSingleShot(CK_SESSION_HANDLE session,
                           CK_MECHANISM& mechanism,
@@ -192,14 +195,17 @@ class Pkcs11MacExecutor final
         score::cpp::span<const std::uint8_t> data) noexcept;
 
     /// @brief Call C_VerifyFinal with the expected tag.
-    ///        Returns ResponseParameters{uint64: 1=match, 0=mismatch}.
+    ///        Returns ResponseParameters{bool: true on a match}.
     ///        Must be preceded by ExecuteVerifyInit + zero or more ExecuteVerifyUpdate calls.
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteVerifyFinal(CK_SESSION_HANDLE session, const uint8_t* expected_tag, std::size_t tag_len) noexcept;
 
-    /// @brief Single-shot verify: C_VerifyInit + C_VerifyUpdate + C_VerifyFinal.
+    /// @brief Single-shot verify with the single-part API: C_VerifyInit + C_Verify.
     ///        Symmetric counterpart of ExecuteSignSingleShot for keys with CKA_VERIFY=true.
-    ///        Data in request[0], expected tag in request[1].
+    ///        Data in request[0], which may be empty, and the expected tag in request[1].
+    ///        A verify operation left open on the token is ended before C_VerifyInit.
+    /// @return A bool verdict, kInvalidArgument for a tag of another size than @p mac_size, or the mapped token error
+    ///         when C_Verify fails for a reason other than a mismatch.
     [[nodiscard]] Expected<common::ResponseParameters, score::crypto::daemon::common::DaemonErrorCode>
     ExecuteVerifySingleShot(CK_SESSION_HANDLE session,
                             CK_MECHANISM& mechanism,

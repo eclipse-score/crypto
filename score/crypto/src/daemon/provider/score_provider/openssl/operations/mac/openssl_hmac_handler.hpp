@@ -77,6 +77,10 @@ class OpenSslHmacHandler final
     [[nodiscard]] ::score::crypto::Expected<std::size_t, ::score::crypto::daemon::common::DaemonErrorCode>
     SingleShotMac(score::cpp::span<const std::uint8_t> data, score::cpp::span<std::uint8_t> tag) override;
 
+    [[nodiscard]] ::score::crypto::Expected<bool, ::score::crypto::daemon::common::DaemonErrorCode> SingleShotVerifyMac(
+        score::cpp::span<const std::uint8_t> data,
+        score::cpp::span<const std::uint8_t> expected_tag) override;
+
     [[nodiscard]] std::size_t GetMacSize() const noexcept override;
 
     /// @brief Check if the given algorithm is supported by this handler.
@@ -95,7 +99,7 @@ class OpenSslHmacHandler final
         const char* digest_name{nullptr};
     };
 
-    /// @return kStreamNotInitialized when no usable key is bound, kUnsupportedAlgorithm for an unknown digest.
+    /// @return kKeySlotEmpty when no usable key is bound, kUnsupportedAlgorithm for an unknown digest.
     [[nodiscard]] ::score::crypto::Expected<BoundKey, ::score::crypto::daemon::common::DaemonErrorCode> ResolveKey()
         const noexcept;
 

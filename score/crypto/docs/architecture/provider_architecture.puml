@@ -165,6 +165,7 @@ package "Provider Infrastructure (provider/)" <<Rectangle>> #F5F5F5 {
                 #UpdateMac(...) : Result<void>
                 #FinalizeMac(...) : Result<size_t>
                 #SingleShotMac(...) : Result<size_t>
+                #SingleShotVerifyMac(...) : Result<bool>
                 -m_executor : MacExecutor
             }
             ScoreMacHandler .up.|> IHandler

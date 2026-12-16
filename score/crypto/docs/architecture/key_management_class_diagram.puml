@@ -372,13 +372,17 @@ package "Provider Handler" <<Rectangle>> #FCE4EC {
     abstract class MacHandler {
         # m_algorithm : AlgorithmDescriptor
         # m_state : StreamOperationState
+        # m_operation_mode : OperationMode
+        .. read from the CTX_CREATE ContextMode, kept across Reset() ..
         --
         + GetMacSize() : size_t
+        + GetOperationMode() : OperationMode
         + InitMac(optional<iv>) : Expected<monostate>
         + UpdateMac(data) : Expected<monostate>
         + FinalizeMac(tag) : Expected<size_t>
         + VerifyMac(expected_tag) : Expected<bool>
         + SingleShotMac(data, tag) : Expected<size_t>
+        + SingleShotVerifyMac(data, expected_tag) : Expected<bool>
     }
 
     class OpenSslHmacHandler <<OpenSSL>> {
@@ -398,6 +402,7 @@ package "Provider Handler" <<Rectangle>> #FCE4EC {
         + FinalizeMac(tag) : Expected<size_t>
         + VerifyMac(expected_tag) : Expected<bool>
         + SingleShotMac(data, tag) : Expected<size_t>
+        + SingleShotVerifyMac(data, expected_tag) : Expected<bool>
         + InitMac(optional<iv>) : Expected<monostate>
         + {static} IsAlgorithmSupported(const AlgorithmDescriptor&) : bool
     }
