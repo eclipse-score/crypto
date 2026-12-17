@@ -57,6 +57,7 @@ cc_library(
         "//score/crypto/src/daemon/common/context:context_registration",
         "//score/crypto/src/daemon/key_management:key_management_headers",
         "//score/crypto/src/daemon/mediator",
+        "//score/crypto/src/daemon/provider:provider_capability_query",
         "//score/crypto/src/daemon/provider:provider_manager",
         "//score/crypto/src/daemon/provider:provider_manager_factory",
         "//score/crypto/src/ipc/message_passing_adapter:ipc_config",

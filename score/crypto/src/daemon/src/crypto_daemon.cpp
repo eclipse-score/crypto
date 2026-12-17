@@ -15,6 +15,7 @@
 
 #include "score/crypto/src/daemon/control_plane/basic_handler_chain_factory.hpp"
 #include "score/crypto/src/daemon/mediator/mediator_factory.hpp"
+#include "score/crypto/src/daemon/provider/provider_query_registrar.hpp"
 #include "score/crypto/src/daemon/src/disconnect_cleanup_callback.hpp"
 
 #include "score/concurrency/interruptible_wait.h"
@@ -78,8 +79,10 @@ std::int32_t CryptoDaemon::Initialize(const score::mw::lifecycle::ApplicationCon
 
     // Each subsystem that takes part registers its entries while the mediator is created.
     // A rejected registration is a startup failure.
-    const std::vector<common::IMediatorRegistrar::Sptr> mediator_registrars{m_key_management_module,
-                                                                            m_cert_management_module};
+    const std::vector<common::IMediatorRegistrar::Sptr> mediator_registrars{
+        std::make_shared<provider::ProviderQueryRegistrar>(m_provider_manager),
+        m_key_management_module,
+        m_cert_management_module};
     auto mediator_result = mediator::MediatorFactory::Create(
         m_data_manager, m_provider_manager, key_management_service, mediator_registrars);
     if (!mediator_result.has_value())
