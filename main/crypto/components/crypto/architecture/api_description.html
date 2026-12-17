@@ -520,7 +520,7 @@ configuration, verifies access control, and returns a <code class="docutils lite
 <span class="w">    </span><span class="n">ResourceType</span><span class="w"> </span><span class="n">type</span><span class="p">;</span><span class="w">               </span><span class="c1">// kProvider, kKeySlot, kCertSlot, kCertificateTrustStore,</span>
 <span class="w">                                     </span><span class="c1">// kKey, kCertificate, kSecureObject, kDataObject, kSharedSecret</span>
 <span class="w">    </span><span class="n">ResourcePersistence</span><span class="w"> </span><span class="n">persistence</span><span class="p">;</span><span class="w"> </span><span class="c1">// kPersistent or kEphemeral</span>
-<span class="w">    </span><span class="kt">uint16_t</span><span class="w"> </span><span class="n">primary_provider</span><span class="p">;</span><span class="w">       </span><span class="c1">// owning device/provider index (0 = unbound)</span>
+<span class="w">    </span><span class="kt">uint16_t</span><span class="w"> </span><span class="n">primary_provider</span><span class="p">;</span><span class="w">       </span><span class="c1">// owning device/provider index (invalid sentinel = unbound)</span>
 <span class="p">};</span>
 </pre></div>
 </div>
@@ -646,7 +646,8 @@ to detect that the resource is still referenced by an active context — call
 This is registration metadata: it remains available when the provider
 has not initialized, and the query does not initialize it or access its factories.
 <code class="docutils literal notranslate"><span class="pre">GetProviderInfo(resource)</span></code> does the same for the resource’s
-<code class="docutils literal notranslate"><span class="pre">primary_provider</span></code>. Unknown ids return <code class="docutils literal notranslate"><span class="pre">kInvalidArgument</span></code>.</p></li>
+<code class="docutils literal notranslate"><span class="pre">primary_provider</span></code>. Unknown ids and resources without a bound provider
+return <code class="docutils literal notranslate"><span class="pre">kInvalidArgument</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">QueryCapabilities(algorithm)</span></code> reports the operations that at least one
 provider accepts for that name, as entries in <code class="docutils literal notranslate"><span class="pre">operations</span></code>. Today these
 are <code class="docutils literal notranslate"><span class="pre">HASH</span></code>, <code class="docutils literal notranslate"><span class="pre">MAC</span></code>, <code class="docutils literal notranslate"><span class="pre">CIPHER</span></code>, <code class="docutils literal notranslate"><span class="pre">SIGN</span></code>, <code class="docutils literal notranslate"><span class="pre">VERIFY</span></code>, <code class="docutils literal notranslate"><span class="pre">RANDOM</span></code> and
@@ -734,7 +735,10 @@ category. The daemon tracks allocations against a per-application quota
 <li><p><code class="docutils literal notranslate"><span class="pre">IMemoryAllocator::Allocate(size,</span> <span class="pre">provider)</span></code> allocates memory directly
 usable by a specific resolved provider instance (identified by a
 <code class="docutils literal notranslate"><span class="pre">CryptoResourceId</span></code> of type <code class="docutils literal notranslate"><span class="pre">kProvider</span></code>), enabling the zero-copy path for
-hardware/TEE providers.</p></li>
+hardware/TEE providers. This overload does not fall back to another provider:
+it reports <code class="docutils literal notranslate"><span class="pre">kProviderNotAvailable</span></code> when the resource’s primary provider is
+unavailable and <code class="docutils literal notranslate"><span class="pre">kUnsupportedOperation</span></code> when that provider does not support
+bulk shared-memory allocation.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">IReadWriteMemory</span></code> provides <code class="docutils literal notranslate"><span class="pre">AsSpan()</span></code> and <code class="docutils literal notranslate"><span class="pre">AsWritableSpan()</span></code> for
 passing data to operation contexts.</p></li>
 <li><p>Memory regions are shared between library and daemon, so operation data does
@@ -872,7 +876,9 @@ signature scheme and refuses <code class="docutils literal notranslate"><span cl
 <p><code class="docutils literal notranslate"><span class="pre">CryptoResourceId::primary_provider</span></code> (<code class="docutils literal notranslate"><span class="pre">uint16_t</span></code>) identifies the owning
 device/provider. This embeds device binding directly in the handle so any
 code holding a reference knows which provider owns the resource without a
-daemon round-trip.</p>
+daemon round-trip. Provider identifiers are zero-based. The maximum
+<code class="docutils literal notranslate"><span class="pre">uint16_t</span></code> value, exposed as <code class="docutils literal notranslate"><span class="pre">kUnboundProviderId</span></code>, indicates that no
+provider hint is available.</p>
 </section>
 <section id="access-control">
 <h2>Access Control<a class="headerlink" href="#access-control" title="Link to this heading">#</a></h2>
