@@ -503,7 +503,7 @@
                   
   <section id="certificate-management-component">
 <h1>Certificate Management Component<a class="headerlink" href="#certificate-management-component" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-c46fcee0">
+<div class="need_container docutils container" id="SNCB-9dead7f7">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_document table" id="doc__crypto_cert_mgmt">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -629,8 +629,8 @@ handler.</p></li>
 <section id="safety-impact">
 <h2>Safety Impact<a class="headerlink" href="#safety-impact" title="Link to this heading">#</a></h2>
 <p>No runtime safety-relevant behaviour beyond the general daemon isolation
-contract. Certificate validation results (from the provider verification
-handler) are returned to callers without modification; the component does
+contract. Certificate validation results (from the provider’s path validation)
+are returned to callers without modification; the component does
 not cache or interpret verification outcomes.</p>
 </section>
 <section id="rejected-ideas">
