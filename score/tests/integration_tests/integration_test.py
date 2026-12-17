@@ -169,6 +169,20 @@ class TestCryptoDaemon:
             },
         )
 
+    def test_score_api_aead(
+        self, target: Target, target_os: str, install_dir: str, openssl_backend: None
+    ):
+        """Test SCORE authenticated encryption (AES-GCM) API."""
+        run_test_app(
+            target,
+            target_os,
+            Path(f"{install_dir}/bin/score_api_aead_test"),
+            env={
+                "LD_LIBRARY_PATH": f"{install_dir}/lib",
+                "TEST_VECTORS_DIR": f"{install_dir}/share/test_vectors",
+            },
+        )
+
     def test_score_api_random(
         self, target: Target, target_os: str, install_dir: str, openssl_backend: None
     ):

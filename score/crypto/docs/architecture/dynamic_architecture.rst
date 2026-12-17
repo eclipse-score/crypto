@@ -120,9 +120,9 @@ Generating an ephemeral key, using it, and optionally persisting:
    //   permitted operations == kEncrypt | kDecrypt
 
    // Use immediately in an operation — implicit conversion to const CryptoResourceId&
-   CipherContextConfig config;
+   AeadContextConfig config;
    config.SetAlgorithm("AES-256-GCM").SetKey(eph_key).SetDirection(CipherDirection::kEncrypt);
-   auto enc = ctx->CreateCipherContext(config).value();
+   auto enc = ctx->CreateAeadContext(config).value();
    // ... encrypt data ...
 
    // Optionally persist for future use

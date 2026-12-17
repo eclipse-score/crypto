@@ -68,7 +68,7 @@ package "Cipher & AEAD" {
         + GetMaximumOutputSize(input_size : size_t) : Result<size_t>
         ' bound = input_size + one block; covers Update/SingleShot, and Finalize with 0
         ' Init(iv) from base: span implicitly converts to optional<span>
-        ' IV mandatory for CBC/CTR/GCM; nullopt valid for ECB
+        ' IV mandatory for CBC/CTR; nullopt valid for ECB
         ' direction set via CipherContextConfig::SetDirection()
     }
 
@@ -78,6 +78,8 @@ package "Cipher & AEAD" {
         + Update(input, output : span<uint8_t>) : Result<size_t>
         + Finalize(output, tag_out) : Result<size_t>
         + VerifyAndFinalize(output, tag_in) : Result<bool>
+        + EncryptSingleShot(nonce, aad, plaintext, ciphertext_out, tag_out) : Result<size_t>
+        + DecryptSingleShot(nonce, aad, ciphertext, tag_in, plaintext_out) : Result<bool>
         + GetTagSize() : size_t
         ' Init(iv) from base: IV mandatory (nullopt returns error)
         ' direction set via AeadContextConfig::SetDirection()

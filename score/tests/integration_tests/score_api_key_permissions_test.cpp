@@ -28,12 +28,14 @@
 /// Covered:
 ///   - MAC needs kMac, on every provider the build enables
 ///   - Cipher needs kEncrypt or kDecrypt, per direction
+///   - AEAD needs kEncrypt or kDecrypt, per direction
 ///   - Signing needs kSign on the private half
 ///   - Verification needs kVerify on the public half, which defaults to
 ///     unrestricted when the caller does not narrow it
 ///   - Keyless contexts (hash, random) are unaffected
 
 #include "score/crypto/common/error_domain.hpp"
+#include "score/crypto/config/aead_context_config.hpp"
 #include "score/crypto/config/cipher_context_config.hpp"
 #include "score/crypto/config/hash_context_config.hpp"
 #include "score/crypto/config/key_management_context_config.hpp"
@@ -42,6 +44,7 @@
 #include "score/crypto/config/random_context_config.hpp"
 #include "score/crypto/config/sign_context_config.hpp"
 #include "score/crypto/config/verify_signature_context_config.hpp"
+#include "score/crypto/contexts/i_aead_context.hpp"
 #include "score/crypto/contexts/i_cipher_context.hpp"
 #include "score/crypto/contexts/i_hash_context.hpp"
 #include "score/crypto/contexts/i_key_management_context.hpp"
@@ -112,6 +115,7 @@ constexpr ProviderType kMacProviders[] = {
 constexpr const char* kMacAlgorithm = "HMAC-SHA256";
 #ifdef SCORE_CRYPTO_SOFTWARE_BACKEND_ENABLED
 constexpr const char* kCipherAlgorithm = "AES-256-CBC";
+constexpr const char* kAeadAlgorithm = "AES-256-GCM";
 constexpr const char* kEcKeyAlgorithm = "ECDSA-P256";
 constexpr const char* kEcSignatureAlgorithm = "ECDSA-P256-SHA256";
 #endif
@@ -229,6 +233,13 @@ auto MakeCipherContext(ICryptoContext& ctx, const CryptoResourceGuard& key, Ciph
     CipherContextConfig config;
     config.SetAlgorithm(kCipherAlgorithm).SetKey(key).SetDirection(direction).SetProviderType(kSoftwareProvider);
     return ctx.CreateCipherContext(config);
+}
+
+auto MakeAeadContext(ICryptoContext& ctx, const CryptoResourceGuard& key, CipherDirection direction)
+{
+    AeadContextConfig config;
+    config.SetAlgorithm(kAeadAlgorithm).SetKey(key).SetDirection(direction).SetProviderType(kSoftwareProvider);
+    return ctx.CreateAeadContext(config);
 }
 
 auto MakeSignContext(ICryptoContext& ctx, const CryptoResourceGuard& key)
@@ -354,6 +365,38 @@ TEST_F(KeyPermissionTest, DecryptOnlyKeyCannotEncrypt)
 
     ExpectNotPermitted(MakeCipherContext(*m_ctx, key, CipherDirection::kEncrypt),
                        "CreateCipherContext(kEncrypt) with a decrypt-only key");
+}
+
+TEST_F(KeyPermissionTest, EncryptOnlyKeyCannotOpenAeadDecryption)
+{
+    auto key_mgmt = MakeKeyMgmtContext(kSoftwareProvider);
+    ASSERT_NE(key_mgmt, nullptr);
+
+    auto key_result = GenerateKey(*key_mgmt, kAeadAlgorithm, KeyOperationPermission::kEncrypt);
+    ASSERT_TRUE(key_result.has_value()) << "GenerateKey failed";
+    auto& key = key_result.value();
+
+    auto encrypt_ctx = MakeAeadContext(*m_ctx, key, CipherDirection::kEncrypt);
+    ASSERT_TRUE(encrypt_ctx.has_value()) << "An encrypt-permitted key must produce an AEAD encryption context";
+
+    ExpectNotPermitted(MakeAeadContext(*m_ctx, key, CipherDirection::kDecrypt),
+                       "CreateAeadContext(kDecrypt) with an encrypt-only key");
+}
+
+TEST_F(KeyPermissionTest, DecryptOnlyKeyCannotOpenAeadEncryption)
+{
+    auto key_mgmt = MakeKeyMgmtContext(kSoftwareProvider);
+    ASSERT_NE(key_mgmt, nullptr);
+
+    auto key_result = GenerateKey(*key_mgmt, kAeadAlgorithm, KeyOperationPermission::kDecrypt);
+    ASSERT_TRUE(key_result.has_value()) << "GenerateKey failed";
+    auto& key = key_result.value();
+
+    auto decrypt_ctx = MakeAeadContext(*m_ctx, key, CipherDirection::kDecrypt);
+    ASSERT_TRUE(decrypt_ctx.has_value()) << "A decrypt-permitted key must produce an AEAD decryption context";
+
+    ExpectNotPermitted(MakeAeadContext(*m_ctx, key, CipherDirection::kEncrypt),
+                       "CreateAeadContext(kEncrypt) with a decrypt-only key");
 }
 
 TEST_F(KeyPermissionTest, KeyGrantingBothDirectionsRoundTrips)

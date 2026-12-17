@@ -43,6 +43,7 @@
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_management_operations.hpp"
 #include "score/crypto/src/daemon/cert_management/interfaces/cert_verification_operations.hpp"
 #include "score/crypto/src/daemon/key_management/interfaces/key_management_operations.hpp"
+#include "score/crypto/src/daemon/provider/handler/operations/aead_handler_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/cipher_handler_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/hash_handler_operations.hpp"
 #include "score/crypto/src/daemon/provider/handler/operations/mac_handler_operations.hpp"
@@ -87,6 +88,8 @@ constexpr std::string_view ActorName(OperationActor actor) noexcept
             return "CERT_MGMT";
         case actors::OP_ACTOR_CERT_VERIFICATION:
             return "CERT_VERIFY";
+        case actors::OP_ACTOR_AEAD_HANDLER:
+            return "AEAD_HANDLER";
         default:
             return "<unknown_actor>";
     }
@@ -113,6 +116,7 @@ constexpr std::string_view ActionName(OperationActor actor, OperationAction acti
 
     namespace hash_ops = provider::handler::hash_handler_operations;
     namespace mac_ops = provider::handler::mac_handler_operations;
+    namespace aead_ops = provider::handler::aead_handler_operations;
     namespace cipher_ops = provider::handler::cipher_handler_operations;
     namespace sign_ops = provider::handler::sign_handler_operations;
     namespace verify_ops = provider::handler::verify_handler_operations;
@@ -204,6 +208,31 @@ constexpr std::string_view ActionName(OperationActor actor, OperationAction acti
                     return "CIPHER_GET_IV_SIZE";
                 default:
                     return "<unknown_cipher_op>";
+            }
+
+        case actors::OP_ACTOR_AEAD_HANDLER:
+            switch (action)
+            {
+                case aead_ops::AEAD_INIT:
+                    return "AEAD_INIT";
+                case aead_ops::AEAD_UPDATE_AAD:
+                    return "AEAD_UPDATE_AAD";
+                case aead_ops::AEAD_UPDATE:
+                    return "AEAD_UPDATE";
+                case aead_ops::AEAD_FINALIZE:
+                    return "AEAD_FINALIZE";
+                case aead_ops::AEAD_VERIFY_FINALIZE:
+                    return "AEAD_VERIFY_FINALIZE";
+                case aead_ops::AEAD_RESET:
+                    return "AEAD_RESET";
+                case aead_ops::AEAD_ENCRYPT_SS:
+                    return "AEAD_ENCRYPT_SS";
+                case aead_ops::AEAD_DECRYPT_SS:
+                    return "AEAD_DECRYPT_SS";
+                case aead_ops::AEAD_GET_TAG_SIZE:
+                    return "AEAD_GET_TAG_SIZE";
+                default:
+                    return "<unknown_aead_op>";
             }
 
         case actors::OP_ACTOR_SIGN_HANDLER:

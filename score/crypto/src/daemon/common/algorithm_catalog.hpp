@@ -179,8 +179,8 @@ static_assert((static_cast<std::uint16_t>(Algorithm::kEcdsaP256Sha256) == 18U) &
 ///       It is zero when not applicable. ML-DSA and ML-KEM parameter-set names
 ///       do not denote key bit lengths, so their rows leave it zero.
 /// @note @c output_size_bytes is the fixed operation output length: digest for
-///       hashes, tag for MACs, signature for signature schemes, and ciphertext
-///       for KEM encapsulation. Zero means no fixed output size is specified,
+///       hashes, tag for MACs and AEADs, signature for signature schemes, and
+///       ciphertext for KEM encapsulation. Zero means no fixed output size is specified,
 ///       for example when a cipher's output length depends on its input.
 ///       ECDSA uses IEEE P1363 r||s, RSA-PSS uses the modulus byte length, and
 ///       Ed25519 signatures are 64 bytes. A KEM's additional secret output is
@@ -292,7 +292,7 @@ namespace algorithm_catalog_detail
             HashFunction::kNone,
             EccCurve::kNone,
             CipherMode::kGcm,
-            0U,
+            16U,
             1U,
             12U};
 }

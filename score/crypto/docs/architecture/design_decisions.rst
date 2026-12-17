@@ -180,7 +180,7 @@ the guard may be destroyed in any order relative to the context.
 
   auto key = key_mgmt->GenerateKey("AES-256").value();
   CipherContextConfig config;
-  config.SetAlgorithm("AES-256-GCM").SetKey(key).SetDirection(CipherDirection::kEncrypt);
+  config.SetAlgorithm("AES-256-CBC").SetKey(key).SetDirection(CipherDirection::kEncrypt);
   // guard must be alive here:
   auto cipher = ctx->CreateCipherContext(config).value();
   // Daemon has incremented the key ref-count. Guard may now be destroyed.
@@ -238,7 +238,7 @@ via this conversion — no extra overload is needed:
   auto key = key_mgmt->GenerateKey((GenerateKeyParams{}.SetAlgorithm("AES-256"))).value();
   // guard must be alive when CreateCipherContext is called:
   auto cipher = ctx->CreateCipherContext(
-      CipherContextConfig{}.SetAlgorithm("AES-256-GCM").SetKey(key)
+      CipherContextConfig{}.SetAlgorithm("AES-256-CBC").SetKey(key)
                             .SetDirection(CipherDirection::kEncrypt)).value();
   // Daemon incremented key ref-count. Guard may now be independently destroyed.
 
@@ -497,8 +497,9 @@ and the IPC protocol is unchanged. On top of it:
   a value added to a catalog enumeration does not compile until each provider
   decides whether it serves it. The OpenSSL provider maps hash to ``EVP_MD``
   (SHA-2 only), curve to its group name, cipher mode and key length to an
-  ``EVP_CIPHER`` (AES-CBC) and signatures by key type (ECDSA on every row,
-  RSA-PSS on 2048/3072/4096-bit keys, Ed25519). The PKCS#11 provider maps hash
+  ``EVP_CIPHER`` (AES-CBC for cipher contexts, AES-GCM for AEAD contexts) and
+  signatures by key type (ECDSA on every row, RSA-PSS on 2048/3072/4096-bit
+  keys, Ed25519). The PKCS#11 provider maps hash
   rows to ``CKM_SHA*``, HMAC rows to ``CKM_SHA*_HMAC`` and keys by key type and
   length. MD5 and SHA-1 have catalog rows and are refused by both.
 * Key management works on descriptors as well: key generation and import

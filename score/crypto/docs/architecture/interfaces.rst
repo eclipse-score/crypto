@@ -411,8 +411,10 @@ The public API surface is organized into the following interface groups:
    must be provided (``nullopt`` returns ``kUnsupportedOperation``).
    Adds ``UpdateAad()``, AEAD-specific ``Update(input, output)``,
    dual finalization paths (``Finalize(output, tag)`` for encrypt,
-   ``VerifyAndFinalize(output, tag)`` for decrypt), and
-   ``GetTagSize()``.
+   ``VerifyAndFinalize(output, tag)`` for decrypt), single-shot
+   ``EncryptSingleShot()`` and ``DecryptSingleShot()``, and ``GetTagSize()``.
+   ``DecryptSingleShot()`` returns plaintext only for a matching tag.
+   A bulk shared-memory output holds plaintext during the check and is zeroed on a mismatch or failure.
 
 .. real_arc_int:: ISignContext
    :id: real_arc_int__crypto__i_sign_context
