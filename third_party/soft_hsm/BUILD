@@ -26,7 +26,6 @@ _QNX_SDP_ENV_FIXUP = select({
 _SOFTHSM_CACHE_ENTRIES = {
     "BUILD_TESTS": "OFF",  # Disable test suite compilation
     "WITH_CRYPTO_BACKEND": "openssl",  # Use OpenSSL as crypto backend (matches openssl_shared dependency)
-    "OPENSSL_ROOT_DIR": "$${EXT_BUILD_DEPS}",  # Root path for OpenSSL headers/libs provided by Bazel deps
     "ENABLE_GOST": "OFF",  # Disable GOST (not in SCORE requirements)
     "ENABLE_EDDSA": "OFF",  # Disable EdDSA/Ed25519/Ed448 (not in SCORE requirements)
     "ENABLE_ECC": "ON",  # Enable ECC for ECDSA/ECDH (feat_req__crypto__sig_algo_ecdsa, feat_req__crypto__asym_algo_ecdh)
@@ -38,7 +37,7 @@ _SOFTHSM_CACHE_ENTRIES = {
     "CMAKE_INSTALL_SYSCONFDIR": "etc",
     "CMAKE_INSTALL_LOCALSTATEDIR": "var",
     # Ignore the host's pkg-config: a host openssl.pc adds -ldl to the OpenSSL libs, which QNX lacks,
-    # breaking SoftHSM's ECC try_run() probe. OpenSSL is found via OPENSSL_ROOT_DIR instead.
+    # breaking SoftHSM's ECC try_run() probe. OpenSSL is found via the entries below instead.
     "CMAKE_DISABLE_FIND_PACKAGE_PkgConfig": "ON",
     # SoftHSM 2.7.0 uses try_run() to verify OpenSSL feature support.
     # try_run() cannot execute cross-compiled binaries on the build host;
@@ -60,8 +59,37 @@ _SOFTHSM_CACHE_ENTRIES = {
     "CMAKE_CXX_FLAGS": "-Wno-error=deprecated-declarations",
 }
 
-_SOFTHSM_STATIC_CACHE_ENTRIES = dict(_SOFTHSM_CACHE_ENTRIES, OPENSSL_USE_STATIC_LIBS = "ON")
-_SOFTHSM_DYNAMIC_CACHE_ENTRIES = dict(_SOFTHSM_CACHE_ENTRIES, OPENSSL_USE_STATIC_LIBS = "OFF")
+# OpenSSL discovery. FindOpenSSL only searches the find roots when OPENSSL_ROOT_DIR is unset, and the
+# SDP only ships shared libraries, so on QNX both OPENSSL_ROOT_DIR and OPENSSL_USE_STATIC_LIBS stay unset.
+# Elsewhere the headers/libs provided by the Bazel dep are staged into $EXT_BUILD_DEPS.
+config_setting(
+    name = "qnx_dynamic_openssl",  # Most specific match: QNX with dynamic_openssl_enabled
+    constraint_values = ["@platforms//os:qnx"],
+    flag_values = {"@score_openssl//:use_dynamic_openssl": "True"},
+)
+
+_SOFTHSM_OPENSSL_ROOT_CACHE_ENTRIES = select({
+    "//platforms:is_qnx": {},
+    "//conditions:default": {"OPENSSL_ROOT_DIR": "$${EXT_BUILD_DEPS}"},
+})
+
+_SOFTHSM_OPENSSL_STATIC_CACHE_ENTRIES = select({
+    ":qnx_dynamic_openssl": {},
+    "//platforms:is_qnx": {},
+    "@score_openssl//:dynamic_openssl_enabled": {"OPENSSL_USE_STATIC_LIBS": "OFF"},
+    "//conditions:default": {"OPENSSL_USE_STATIC_LIBS": "ON"},
+})
+
+# On QNX, @score_openssl//:openssl is the OpenSSL of the SDP sysroot: the target only carries linkopts
+# (-lssl -lcrypto), no files, so $EXT_BUILD_DEPS is empty and rules_foreign_cc does not forward linkopts.
+# FindOpenSSL therefore gets ordered find roots: $EXT_BUILD_DEPS first, so an OpenSSL provided as
+# regular cc_library files (e.g. built from source) wins, then the SDP sysroot as fallback
+# (QNX_TARGET is normalised by _QNX_SDP_ENV_FIXUP).
+_SOFTHSM_OPENSSL_FIND_ROOT_CACHE_ENTRIES = select({
+    "//platforms:is_qnx_x86_64": {"CMAKE_FIND_ROOT_PATH": "$${EXT_BUILD_DEPS};$${QNX_TARGET};$${QNX_TARGET}/x86_64"},
+    "//platforms:is_qnx_aarch64": {"CMAKE_FIND_ROOT_PATH": "$${EXT_BUILD_DEPS};$${QNX_TARGET};$${QNX_TARGET}/aarch64le"},
+    "//conditions:default": {},
+})
 
 # SoftHSM build using rules_foreign_cc cmake
 # CMake build options reference for SoftHSM 2.7.0:
@@ -71,10 +99,10 @@ _SOFTHSM_DYNAMIC_CACHE_ENTRIES = dict(_SOFTHSM_CACHE_ENTRIES, OPENSSL_USE_STATIC
 cmake(
     name = "soft_hsm_cmake",
     tool_prefix = _QNX_SDP_ENV_FIXUP,
-    cache_entries = select({
-        "@score_openssl//:dynamic_openssl_enabled": _SOFTHSM_DYNAMIC_CACHE_ENTRIES,
-        "//conditions:default": _SOFTHSM_STATIC_CACHE_ENTRIES,
-    }),
+    cache_entries = _SOFTHSM_CACHE_ENTRIES |
+                    _SOFTHSM_OPENSSL_ROOT_CACHE_ENTRIES |
+                    _SOFTHSM_OPENSSL_STATIC_CACHE_ENTRIES |
+                    _SOFTHSM_OPENSSL_FIND_ROOT_CACHE_ENTRIES,
     lib_source = "@softhsm_source//:all",
     out_lib_dir = "lib/softhsm",
     out_static_libs = [
