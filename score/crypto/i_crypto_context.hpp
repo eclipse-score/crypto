@@ -33,6 +33,7 @@ namespace crypto
 // Config types (used as const& parameters)
 class AeadContextConfig;
 class CertificateContextConfig;
+class CertificateVerificationContextConfig;
 class CipherContextConfig;
 class HashContextConfig;
 class KeyManagementContextConfig;
@@ -45,6 +46,7 @@ class VerifySignatureContextConfig;
 // Operation contexts (returned as std::unique_ptr)
 class IAeadContext;
 class ICertificateManagementContext;
+class ICertificateVerificationContext;
 class ICipherContext;
 class IHashContext;
 class IKeyManagementContext;
@@ -62,9 +64,7 @@ class IKeySlotObject;
 class ITrustStoreObject;
 
 // The following forward declarations are for contexts not yet active (IPC implementation pending).
-// class CertificateVerificationContextConfig;
 // class CsrGenerationContextConfig;
-// class ICertificateVerificationContext;
 // class ICsrGenerationContext;
 // class IProviderObject;
 
@@ -180,12 +180,16 @@ class ICryptoContext
     virtual score::Result<std::unique_ptr<ITrustStoreManagementContext>> CreateTrustStoreManagementContext(
         const TrustStoreManagementContextConfig& config) = 0;
 
+    /// @brief Creates a certificate verification context.
+    /// @param config Verification configuration (provider optional; revocation defaults optional)
+    /// @note The context is not bound to an algorithm. Verification inputs are set on the returned context before
+    ///       Verify() is called. A revocation policy in the configuration is applied before the context is returned.
+    virtual score::Result<std::unique_ptr<ICertificateVerificationContext>> CreateCertificateVerificationContext(
+        const CertificateVerificationContextConfig& config) = 0;
+
     // The following factory methods are declared but not yet active.
     // Each is implemented in score/crypto/future/contexts/
     // and will be moved here together with its IPC implementation.
-
-    // virtual score::Result<std::unique_ptr<ICertificateVerificationContext>> CreateCertificateVerificationContext(
-    //     const CertificateVerificationContextConfig& config) = 0;
 
     // virtual score::Result<std::unique_ptr<ICsrGenerationContext>> CreateCsrGenerationContext(
     //     const CsrGenerationContextConfig& config) = 0;
@@ -193,8 +197,9 @@ class ICryptoContext
     // ---- Queries ----
 
     /// @brief Queries algorithm capabilities and support.
-    /// @param algorithm Algorithm identifier to query
-    /// @return Capabilities including whether the algorithm is supported and available modes
+    /// @param algorithm Algorithm identifier to query; empty queries the default random generator (CTR-DRBG)
+    /// @return Capabilities including whether the algorithm is supported and the operations (e.g. "HASH", "SIGN",
+    /// "GENERATE_KEY") the providers accept for it
     virtual score::Result<AlgorithmCapabilities> QueryCapabilities(const AlgorithmId& algorithm) = 0;
 
     /// @brief Queries system-wide capabilities across all providers.

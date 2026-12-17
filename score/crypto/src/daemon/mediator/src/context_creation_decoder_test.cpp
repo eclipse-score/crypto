@@ -15,10 +15,12 @@
 
 #include "score/crypto/src/daemon/common/context/context_types.hpp"
 #include "score/crypto/src/daemon/control_plane/control_protocol.h"
+#include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -173,6 +175,24 @@ TEST(ContextCreationDecoderTest, TrustStoreContextTakesNoAlgorithmDescriptor)
     EXPECT_FALSE(decoded.value().key_node_id.has_value());
 }
 
+TEST(ContextCreationDecoderTest, VerificationContextTakesNoAlgorithmDescriptor)
+{
+    RecordProperty("PartiallyVerifies", "comp_req__crypto_mediator__decode_validate");
+    RecordProperty("Description", "Certificate verification context takes no algorithm descriptor.");
+    RecordProperty("TestType", "requirements-based");
+    RecordProperty("DerivationTechnique", "requirements-analysis");
+
+    const auto operation = MakeOperation(common::RequestParameters{
+        std::string_view{common::context_types::kCertVerification}, std::string_view{""}, std::uint8_t{0U}});
+
+    const auto decoded = DecodeContextCreationRequest(operation);
+
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_EQ(decoded.value().context_type, common::context_types::kCertVerification);
+    EXPECT_FALSE(decoded.value().algorithm_descriptor.has_value());
+    EXPECT_FALSE(decoded.value().key_node_id.has_value());
+}
+
 TEST(ContextCreationDecoderTest, DecodesProviderPreferenceWithFallback)
 {
     RecordProperty("PartiallyVerifies", "comp_req__crypto_mediator__decode_validate");
@@ -296,6 +316,27 @@ TEST(ProviderTypePreferenceDecodeTest, DecodesDefaultAndRejectsUnknownValues)
 
     EXPECT_FALSE(DecodeProviderTypePreference(5U).has_value());
     EXPECT_FALSE(DecodeProviderTypePreference(255U).has_value());
+}
+
+TEST(ProviderTypeEncodeTest, EncodesRegisteredProviderTypeForReplies)
+{
+    namespace wire = operations::provider_type_wire;
+    EXPECT_EQ(operations::EncodeProviderType(ProviderType::HARDWARE), wire::kHardware);
+    EXPECT_EQ(operations::EncodeProviderType(ProviderType::SOFTWARE), wire::kSoftware);
+    EXPECT_EQ(operations::EncodeProviderType(ProviderType::DEFAULT), wire::kDefault);
+    EXPECT_EQ(operations::EncodeProviderType(ProviderType::SPECIALIZED), wire::kDefault);
+    EXPECT_EQ(operations::EncodeProviderType(std::nullopt), wire::kDefault);
+}
+
+TEST(ProviderTypeEncodeTest, EncodedProviderTypeDecodesToTheSameType)
+{
+    for (const auto type : {ProviderType::HARDWARE, ProviderType::SOFTWARE})
+    {
+        const auto decoded = DecodeProviderTypePreference(operations::EncodeProviderType(type));
+        ASSERT_TRUE(decoded.has_value());
+        EXPECT_EQ(decoded->primary, type);
+        EXPECT_FALSE(decoded->fallback.has_value());
+    }
 }
 
 }  // namespace
