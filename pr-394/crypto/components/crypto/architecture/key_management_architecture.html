@@ -36,13 +36,12 @@
     <link rel="stylesheet" type="text/css" href="../../../../_static/css/score_design.css?v=f381fa98" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-design.min.css?v=6a604523" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-data-viewer/jsonview.bundle.css?v=f6ef2277" />
-    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/libs/html/datatables.min.css?v=4b4fd840" />
-    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/needstable.css?v=5e1b6797" />
+    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/needstable.css?v=7b67799e" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_core.css?v=f5b60a78" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_style.css?v=92936fa5" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_toggle.css?v=5c6620df" />
     <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/common_css/need_links.css?v=2150a916" />
-    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/modern.css?v=803738c0" />
+    <link rel="stylesheet" type="text/css" href="../../../../_static/sphinx-needs/modern.css?v=c1bc121d" />
   
   <!-- So that users can add custom icons -->
   <script defer src="../../../../_static/scripts/fontawesome.js?digest=75c7c72ae941e8b558d8"></script>
@@ -58,8 +57,6 @@
     <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../../../_static/design-tabs.js?v=fcb327ea"></script>
     <script src="../../../../_static/sphinx-data-viewer/jsonview.bundle.js?v=18cd53c5"></script>
     <script src="../../../../_static/sphinx-data-viewer/jsonview_loader.js?v=f7ff7e7d"></script>
-    <script src="../../../../_static/sphinx-needs/libs/html/datatables.min.js?v=8a4aee21"></script>
-    <script src="../../../../_static/sphinx-needs/libs/html/datatables_loader.js?v=a2cae175"></script>
     <script src="../../../../_static/sphinx-needs/libs/html/sphinx_needs_collapse.js?v=dca66431"></script>
     <script>DOCUMENTATION_OPTIONS.pagename = 'crypto/components/crypto/architecture/key_management_architecture';</script>
     <script>
@@ -73,11 +70,11 @@
     <link rel="index" title="Index" href="../../../../genindex.html" />
     <link rel="search" title="Search" href="../../../../search.html" />
     <link rel="next" title="Detailed Design" href="../detailed_design/index.html" />
-    <link rel="prev" title="Common Storage Design Decisions" href="../../../../score/crypto/src/daemon/common/storage/docs/architecture/design_decisions.html" />
+    <link rel="prev" title="Common Storage Design Decisions" href="../daemon/common/storage/architecture/design_decisions.html" />
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
-  <meta name="docsearch:version" content="0.1" />
+  <meta name="docsearch:version" content="0.0.0" />
   
     
     <script src="../../../../_static/searchtools.js"></script>
@@ -166,28 +163,28 @@
   <ul class="bd-navbar-elements navbar-nav">
     
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/features/index.html">
+  <a class="nav-link nav-internal" href="../../../../features/index.html">
     Crypto
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/module/index.html">
+  <a class="nav-link nav-internal" href="../../../../module/index.html">
     Module
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/verification_report/module_verification_report.html">
+  <a class="nav-link nav-internal" href="../../../../verification_report/module_verification_report.html">
     Verification Report
   </a>
 </li>
 
 
 <li class="nav-item current active">
-  <a class="nav-link nav-internal" href="../../../../docs/components/index.html">
+  <a class="nav-link nav-internal" href="../../../../components/index.html">
     Components
   </a>
 </li>
@@ -308,28 +305,28 @@
   <ul class="bd-navbar-elements navbar-nav">
     
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/features/index.html">
+  <a class="nav-link nav-internal" href="../../../../features/index.html">
     Crypto
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/module/index.html">
+  <a class="nav-link nav-internal" href="../../../../module/index.html">
     Module
   </a>
 </li>
 
 
 <li class="nav-item ">
-  <a class="nav-link nav-internal" href="../../../../docs/verification_report/module_verification_report.html">
+  <a class="nav-link nav-internal" href="../../../../verification_report/module_verification_report.html">
     Verification Report
   </a>
 </li>
 
 
 <li class="nav-item current active">
-  <a class="nav-link nav-internal" href="../../../../docs/components/index.html">
+  <a class="nav-link nav-internal" href="../../../../components/index.html">
     Components
   </a>
 </li>
@@ -415,10 +412,10 @@
 <li class="toctree-l1 current active has-children"><a class="reference internal" href="../index.html">Crypto</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
 <li class="toctree-l2"><a class="reference internal" href="index.html">Component Architecture</a></li>
 <li class="toctree-l2 current active has-children"><a class="reference internal" href="daemon_architecture.html">Crypto Daemon Component Architecture</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/cert_management/docs/index.html">Certificate Management Component</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/mediator/docs/index.html">Mediator</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/data_manager/docs/index.html">Data Manager</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../../../../score/crypto/src/daemon/common/storage/docs/index.html">Common Storage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/cert_management/index.html">Certificate Management Component</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/mediator/index.html">Mediator</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/data_manager/index.html">Data Manager</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../daemon/common/storage/index.html">Common Storage</a></li>
 <li class="toctree-l3 current active"><a aria-current="page" class="current reference internal" href="#">Key Management Architecture</a></li>
 </ul>
 </details></li>
@@ -474,7 +471,7 @@
       </a>
     </li>
     
-    <li class="breadcrumb-item"><a href="../../../../docs/components/index.html" class="nav-link">Components</a></li>
+    <li class="breadcrumb-item"><a href="../../../../components/index.html" class="nav-link">Components</a></li>
     
     
     <li class="breadcrumb-item"><a href="../index.html" class="nav-link">Crypto</a></li>
@@ -501,7 +498,7 @@
                   
   <section id="key-management-architecture">
 <span id="crypto-key-management-architecture"></span><h1>Key Management Architecture<a class="headerlink" href="#key-management-architecture" title="Link to this heading">#</a></h1>
-<div class="need_container docutils container" id="SNCB-23774477">
+<div class="need_container docutils container" id="SNCB-929be7ac">
 <div class="pst-scrollable-table-container"><table class="need needs_grid_complex needs_layout_score needs_style_none needs_type_comp table" id="comp__crypto_key_management">
 <tbody>
 <tr class="head row-odd"><td class="head_left" colspan="2"><div class="needs_head_left line-block">
@@ -520,7 +517,8 @@
 </td>
 </tr>
 <tr class="meta row-even"><td class="meta" colspan="3"><div class="needs_meta_left line-block">
-<div class="line"><span><span><div class="line"><span class="needs_version"><span class="needs_label">version: </span>1</span></div>
+<div class="line"><span><span><div class="line"><span class="needs_bazel_module"><span class="needs_label">bazel_module: </span><span class="needs_data">score_crypto</span></span></div>
+<div class="line"><span class="needs_version"><span class="needs_label">version: </span>1</span></div>
 </span></span></div>
 <div class="line"><span><div class="line">forms part of: <span class="consists_of"><span><a class="reference internal" href="daemon_architecture.html#comp__crypto_daemon" title="comp__crypto_key_management">comp__crypto_daemon</a></span></span></div>
 <div class="line">belongs to: <span class="belongs_to"><span><a class="external_link reference external" href="https://eclipse-score.github.io/score/main/features/crypto/architecture/index.html#feat__crypto">feat__crypto</a></span></span></div>
@@ -551,52 +549,55 @@ is managed across multiple clients, and how they are bound to a cryptographic
 operation context.  A MAC operation is used as the running example because it
 touches every layer of the subsystem.</p>
 <p>Key-management nodes, caches, and key references are scoped by the IPC
-<a class="reference internal" href="../../../../score/crypto/src/ipc/docs/architecture/client_id_design.html#term-ClientId"><span class="xref std std-term">ClientId</span></a>; its assignment and lifecycle are defined in
-<a class="reference internal" href="../../../../score/crypto/src/ipc/docs/architecture/client_id_design.html#ipc-client-id-assignment"><span class="std std-ref">Client ID Assignment and Scope</span></a>.</p>
+<a class="reference internal" href="../ipc/architecture/client_id_design.html#term-ClientId"><span class="xref std std-term">ClientId</span></a>; its assignment and lifecycle are defined in
+<a class="reference internal" href="../ipc/architecture/client_id_design.html#ipc-client-id-assignment"><span class="std std-ref">Client ID Assignment and Scope</span></a>.</p>
 <nav class="contents local" id="contents">
 <ul class="simple">
-<li><p><a class="reference internal" href="#architecture-overview" id="id8">Architecture Overview</a></p></li>
-<li><p><a class="reference internal" href="#class-diagram" id="id9">Class Diagram</a></p></li>
-<li><p><a class="reference internal" href="#sequence-diagrams" id="id10">Sequence Diagrams</a></p></li>
-<li><p><a class="reference internal" href="#key-lifecycle" id="id11">Key Lifecycle</a></p>
+<li><p><a class="reference internal" href="#architecture-overview" id="id10">Architecture Overview</a></p></li>
+<li><p><a class="reference internal" href="#class-diagram" id="id11">Class Diagram</a></p></li>
+<li><p><a class="reference internal" href="#sequence-diagrams" id="id12">Sequence Diagrams</a></p></li>
+<li><p><a class="reference internal" href="#key-lifecycle" id="id13">Key Lifecycle</a></p>
 <ul>
-<li><p><a class="reference internal" href="#slot-resolution" id="id12">Slot resolution</a></p></li>
-<li><p><a class="reference internal" href="#key-generation-ephemeral" id="id13">Key generation (ephemeral)</a></p></li>
-<li><p><a class="reference internal" href="#loading-a-pre-deployed-slot-key-with-deduplication" id="id14">Loading a pre-deployed slot key (with deduplication)</a></p></li>
-<li><p><a class="reference internal" href="#key-release" id="id15">Key release</a></p></li>
+<li><p><a class="reference internal" href="#slot-resolution" id="id14">Slot resolution</a></p></li>
+<li><p><a class="reference internal" href="#key-generation-ephemeral" id="id15">Key generation (ephemeral)</a></p></li>
+<li><p><a class="reference internal" href="#loading-a-pre-deployed-slot-key-with-deduplication" id="id16">Loading a pre-deployed slot key (with deduplication)</a></p></li>
+<li><p><a class="reference internal" href="#key-release" id="id17">Key release</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#mac-operation-example" id="id16">MAC Operation Example</a></p>
+<li><p><a class="reference internal" href="#kem-operations" id="id18">KEM operations</a></p></li>
+<li><p><a class="reference internal" href="#key-import-formats" id="id19">Key import formats</a></p></li>
+<li><p><a class="reference internal" href="#key-export-formats" id="id20">Key export formats</a></p></li>
+<li><p><a class="reference internal" href="#mac-operation-example" id="id21">MAC Operation Example</a></p>
 <ul>
-<li><p><a class="reference internal" href="#step-1-resolve-the-key-slot" id="id17">Step 1 — Resolve the key slot</a></p></li>
-<li><p><a class="reference internal" href="#step-2-load-the-key" id="id18">Step 2 — Load the key</a></p></li>
-<li><p><a class="reference internal" href="#step-3-create-the-mac-context-context-creation-with-key-binding" id="id19">Step 3 — Create the MAC context (context creation with key binding)</a></p></li>
-<li><p><a class="reference internal" href="#step-4-perform-mac-operations" id="id20">Step 4 — Perform MAC operations</a></p></li>
-<li><p><a class="reference internal" href="#step-5-release-resources" id="id21">Step 5 — Release resources</a></p></li>
+<li><p><a class="reference internal" href="#step-1-resolve-the-key-slot" id="id22">Step 1 — Resolve the key slot</a></p></li>
+<li><p><a class="reference internal" href="#step-2-load-the-key" id="id23">Step 2 — Load the key</a></p></li>
+<li><p><a class="reference internal" href="#step-3-create-the-mac-context-context-creation-with-key-binding" id="id24">Step 3 — Create the MAC context (context creation with key binding)</a></p></li>
+<li><p><a class="reference internal" href="#step-4-perform-mac-operations" id="id25">Step 4 — Perform MAC operations</a></p></li>
+<li><p><a class="reference internal" href="#step-5-release-resources" id="id26">Step 5 — Release resources</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#thread-safety" id="id22">Thread Safety</a></p></li>
-<li><p><a class="reference internal" href="#multi-client-key-deduplication" id="id23">Multi-Client Key Deduplication</a></p></li>
-<li><p><a class="reference internal" href="#access-control" id="id24">Access Control</a></p></li>
-<li><p><a class="reference internal" href="#pkcs-11-session-management" id="id25">PKCS#11 Session Management</a></p>
+<li><p><a class="reference internal" href="#thread-safety" id="id27">Thread Safety</a></p></li>
+<li><p><a class="reference internal" href="#multi-client-key-deduplication" id="id28">Multi-Client Key Deduplication</a></p></li>
+<li><p><a class="reference internal" href="#access-control" id="id29">Access Control</a></p></li>
+<li><p><a class="reference internal" href="#pkcs-11-session-management" id="id30">PKCS#11 Session Management</a></p>
 <ul>
-<li><p><a class="reference internal" href="#session-pools" id="id26">Session Pools</a></p></li>
-<li><p><a class="reference internal" href="#session-key-pinning-and-operation-borrow" id="id27">Session key pinning and operation borrow</a></p></li>
-<li><p><a class="reference internal" href="#thread-safe-login-state" id="id28">Thread-safe login state</a></p></li>
-<li><p><a class="reference internal" href="#session-validation" id="id29">Session validation</a></p></li>
-<li><p><a class="reference internal" href="#multi-token-coexistence" id="id30">Multi-Token Coexistence</a></p></li>
+<li><p><a class="reference internal" href="#session-pools" id="id31">Session Pools</a></p></li>
+<li><p><a class="reference internal" href="#session-key-pinning-and-operation-borrow" id="id32">Session key pinning and operation borrow</a></p></li>
+<li><p><a class="reference internal" href="#thread-safe-login-state" id="id33">Thread-safe login state</a></p></li>
+<li><p><a class="reference internal" href="#session-validation" id="id34">Session validation</a></p></li>
+<li><p><a class="reference internal" href="#multi-token-coexistence" id="id35">Multi-Token Coexistence</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#id1" id="id31">Access Control</a></p></li>
-<li><p><a class="reference internal" href="#configuration" id="id32">Configuration</a></p>
+<li><p><a class="reference internal" href="#id1" id="id36">Access Control</a></p></li>
+<li><p><a class="reference internal" href="#configuration" id="id37">Configuration</a></p>
 <ul>
-<li><p><a class="reference internal" href="#deployment-descriptor" id="id33">Deployment Descriptor</a></p></li>
+<li><p><a class="reference internal" href="#deployment-descriptor" id="id38">Deployment Descriptor</a></p></li>
 </ul>
 </li>
 </ul>
 </nav>
 <section id="architecture-overview">
-<h2><a class="toc-backref" href="#id8" role="doc-backlink">Architecture Overview</a><a class="headerlink" href="#architecture-overview" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id10" role="doc-backlink">Architecture Overview</a><a class="headerlink" href="#architecture-overview" title="Link to this heading">#</a></h2>
 <p>The daemon key management stack has four layers:</p>
 <div class="pst-scrollable-table-container"><table class="table" id="id3">
 <caption><span class="caption-number">Table 22 </span><span class="caption-text">Key Management Layers</span><a class="headerlink" href="#id3" title="Link to this table">#</a></caption>
@@ -640,35 +641,35 @@ holds a <code class="docutils literal notranslate"><span class="pre">shared_ptr&
 injects the shared <code class="docutils literal notranslate"><span class="pre">KeyManagementService</span></code> into every provider.</p>
 </section>
 <section id="class-diagram">
-<h2><a class="toc-backref" href="#id9" role="doc-backlink">Class Diagram</a><a class="headerlink" href="#class-diagram" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id11" role="doc-backlink">Class Diagram</a><a class="headerlink" href="#class-diagram" title="Link to this heading">#</a></h2>
 <p>The following diagram shows the key class relationships:</p>
 <figure class="align-center" id="id4">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-aa31b8687634a758d2f5e3da29baa39e7d48658f.svg" type="image/svg+xml" style="width:7785px;height:2838px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-4b7b0f6173ca5a00fd9264155793078ff3274f3e.svg" type="image/svg+xml" style="width:7785px;height:2884px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 20 </span><span class="caption-text">Key Management — Class Diagram</span><a class="headerlink" href="#id4" title="Link to this image">#</a></p>
 </figcaption>
 </figure>
 </section>
 <section id="sequence-diagrams">
-<h2><a class="toc-backref" href="#id10" role="doc-backlink">Sequence Diagrams</a><a class="headerlink" href="#sequence-diagrams" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id12" role="doc-backlink">Sequence Diagrams</a><a class="headerlink" href="#sequence-diagrams" title="Link to this heading">#</a></h2>
 <p>The following sequence diagram set illustrates daemon startup, slot resolution,
 key generation, key load with deduplication, MAC context creation with key
 binding, MAC streaming, and crash cleanup:</p>
 <figure class="align-center" id="id5">
 <p class="plantuml">
-<object data="../../../../_images/plantuml-52ec1c489e87186b9fdc07222cda5af1b146b518.svg" type="image/svg+xml" style="width:5227px;height:812px;background:#FFFFFF;"></object></p>
+<object data="../../../../_images/plantuml-04d9578d156ba638a4b939f29c69effe3316ffc5.svg" type="image/svg+xml" style="width:5384px;height:897px;background:#FFFFFF;"></object></p>
 <figcaption>
 <p><span class="caption-number">Fig. 21 </span><span class="caption-text">Key Management — Sequence Diagrams</span><a class="headerlink" href="#id5" title="Link to this image">#</a></p>
 </figcaption>
 </figure>
 </section>
 <section id="key-lifecycle">
-<h2><a class="toc-backref" href="#id11" role="doc-backlink">Key Lifecycle</a><a class="headerlink" href="#key-lifecycle" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id13" role="doc-backlink">Key Lifecycle</a><a class="headerlink" href="#key-lifecycle" title="Link to this heading">#</a></h2>
 <p>Keys enter the daemon through either of two paths and leave via an explicit
 release or client-crash cleanup.</p>
 <section id="slot-resolution">
-<h3><a class="toc-backref" href="#id12" role="doc-backlink">Slot resolution</a><a class="headerlink" href="#slot-resolution" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id14" role="doc-backlink">Slot resolution</a><a class="headerlink" href="#slot-resolution" title="Link to this heading">#</a></h3>
 <p>Before a key can be loaded the application resolves a slot name to a
 <code class="docutils literal notranslate"><span class="pre">DataNodeId</span></code>:</p>
 <ol class="arabic simple">
@@ -689,7 +690,7 @@ subsequent operations.</p></li>
 </ol>
 </section>
 <section id="key-generation-ephemeral">
-<h3><a class="toc-backref" href="#id13" role="doc-backlink">Key generation (ephemeral)</a><a class="headerlink" href="#key-generation-ephemeral" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id15" role="doc-backlink">Key generation (ephemeral)</a><a class="headerlink" href="#key-generation-ephemeral" title="Link to this heading">#</a></h3>
 <p>When the client calls <code class="docutils literal notranslate"><span class="pre">KeyManagementContext::GenerateKey</span></code> the IPC path is:</p>
 <ol class="arabic simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">KEY_GENERATE</span></code> reaches <code class="docutils literal notranslate"><span class="pre">MediatorImpl::ForwardSingleOperation</span></code> and is
@@ -720,7 +721,7 @@ stores the node.</p></li>
 </ol>
 </section>
 <section id="loading-a-pre-deployed-slot-key-with-deduplication">
-<h3><a class="toc-backref" href="#id14" role="doc-backlink">Loading a pre-deployed slot key (with deduplication)</a><a class="headerlink" href="#loading-a-pre-deployed-slot-key-with-deduplication" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id16" role="doc-backlink">Loading a pre-deployed slot key (with deduplication)</a><a class="headerlink" href="#loading-a-pre-deployed-slot-key-with-deduplication" title="Link to this heading">#</a></h3>
 <p>When the client calls <code class="docutils literal notranslate"><span class="pre">KeyManagementContext::LoadKey(slot_node_id)</span></code>:</p>
 <ol class="arabic simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">KEY_LOAD</span></code> is forwarded to the provider handler’s executor.</p></li>
@@ -745,7 +746,7 @@ added as before.</p></li>
 token object twice would either produce a redundant handle or fail.</p>
 </section>
 <section id="key-release">
-<h3><a class="toc-backref" href="#id15" role="doc-backlink">Key release</a><a class="headerlink" href="#key-release" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id17" role="doc-backlink">Key release</a><a class="headerlink" href="#key-release" title="Link to this heading">#</a></h3>
 <dl class="simple">
 <dt>Explicit:</dt><dd><p>The client calls <code class="docutils literal notranslate"><span class="pre">CryptoResourceGuard::~CryptoResourceGuard</span></code> on the key
 guard, which sends <code class="docutils literal notranslate"><span class="pre">KEY_RELEASE</span></code>.  The executor calls
@@ -771,12 +772,170 @@ that client.</p>
 </dl>
 </section>
 </section>
+<section id="kem-operations">
+<span id="crypto-key-management-kem-operations"></span><h2><a class="toc-backref" href="#id18" role="doc-backlink">KEM operations</a><a class="headerlink" href="#kem-operations" title="Link to this heading">#</a></h2>
+<p>ML-KEM encapsulation and decapsulation are key-management operations. The client
+supplies managed public or private key resources:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">GetEncapsulationCiphertextSize()</span></code> queries the required ciphertext capacity
+for a KEM algorithm. It does not require a key or key permissions.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">EncapsulateKey()</span></code> uses a managed public key and writes public ciphertext to a
+caller-owned buffer. It returns an <code class="docutils literal notranslate"><span class="pre">EncapsulationResult</span></code> containing the
+ciphertext length and a <code class="docutils literal notranslate"><span class="pre">CryptoResourceGuard</span></code> for the provider-held shared
+secret.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">DecapsulateKey()</span></code> takes a managed private key and ciphertext, and returns
+only the shared-secret guard.</p></li>
+</ul>
+<p>The source key is retained and locked for the full provider call. The resulting
+shared secret is a new ephemeral <code class="docutils literal notranslate"><span class="pre">ResourceType::kSharedSecret</span></code> resource,
+distinct from a usable <code class="docutils literal notranslate"><span class="pre">kKey</span></code>. It permits only <code class="docutils literal notranslate"><span class="pre">kDerive</span></code> and is
+non-exportable. <code class="docutils literal notranslate"><span class="pre">DeriveKeyParams::source_key</span></code> accepts this resource as KDF
+input; the derived output is a <code class="docutils literal notranslate"><span class="pre">kKey</span></code>.</p>
+<p>Internally, the material remains registered through the normal <code class="docutils literal notranslate"><span class="pre">KeyRegistry</span></code>
+with <code class="docutils literal notranslate"><span class="pre">KeyMaterialKind::kSharedSecret</span></code> and is released via <code class="docutils literal notranslate"><span class="pre">KEY_RELEASE</span></code>
+through the same <code class="docutils literal notranslate"><span class="pre">KeyDataNode</span></code> lifecycle as ephemeral keys. This preserves
+the existing provider, permission, and zeroization handling without treating
+the shared secret as a directly usable key in the client API. Ciphertext is
+public operation output, while shared-secret bytes never appear in IPC
+responses. KEM therefore has no separate daemon actor, handler family, or
+operation context.</p>
+</section>
+<section id="key-import-formats">
+<span id="crypto-key-import-formats"></span><h2><a class="toc-backref" href="#id19" role="doc-backlink">Key import formats</a><a class="headerlink" href="#key-import-formats" title="Link to this heading">#</a></h2>
+<p>This table is the single reference for the encodings <code class="docutils literal notranslate"><span class="pre">ImportKey()</span></code> and
+file-backed key slots (<code class="docutils literal notranslate"><span class="pre">key_format</span></code>) accept. An unset format selects the
+native format of the key type. An explicit format is enforced strictly, and
+any combination not listed is rejected.</p>
+<div class="pst-scrollable-table-container"><table class="table" id="id6">
+<caption><span class="caption-number">Table 23 </span><span class="caption-text">Accepted key encodings per key type</span><a class="headerlink" href="#id6" title="Link to this table">#</a></caption>
+<colgroup>
+<col style="width: 16.0%" />
+<col style="width: 12.0%" />
+<col style="width: 24.0%" />
+<col style="width: 16.0%" />
+<col style="width: 16.0%" />
+<col style="width: 16.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Key type</p></th>
+<th class="head"><p>Provider</p></th>
+<th class="head"><p>Native (format unset)</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">kRaw</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">kDer</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">kPem</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>AES</p></td>
+<td><p>OpenSSL, PKCS#11</p></td>
+<td><p>raw</p></td>
+<td><p>key bytes, exactly 16, 24 or 32</p></td>
+<td><p>no</p></td>
+<td><p>no</p></td>
+</tr>
+<tr class="row-odd"><td><p>HMAC</p></td>
+<td><p>OpenSSL, PKCS#11</p></td>
+<td><p>raw</p></td>
+<td><p>key bytes, any non-zero length</p></td>
+<td><p>no</p></td>
+<td><p>no</p></td>
+</tr>
+<tr class="row-even"><td><p>EC (P-256, P-384, P-521)</p></td>
+<td><p>OpenSSL</p></td>
+<td><p>detected: PEM if the data starts with <code class="docutils literal notranslate"><span class="pre">-----BEGIN</span></code>, raw point if
+it starts with <code class="docutils literal notranslate"><span class="pre">0x04</span></code>, DER otherwise</p></td>
+<td><p>public key only: uncompressed point <code class="docutils literal notranslate"><span class="pre">0x04||X||Y</span></code></p></td>
+<td><p>private key (PKCS#8 or SEC1) or public key (SubjectPublicKeyInfo)</p></td>
+<td><p>one unencrypted block: <code class="docutils literal notranslate"><span class="pre">PRIVATE</span> <span class="pre">KEY</span></code>, <code class="docutils literal notranslate"><span class="pre">EC</span> <span class="pre">PRIVATE</span> <span class="pre">KEY</span></code> or
+<code class="docutils literal notranslate"><span class="pre">PUBLIC</span> <span class="pre">KEY</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>RSA, Ed25519</p></td>
+<td><p>OpenSSL</p></td>
+<td><p>detected: PEM if the data starts with <code class="docutils literal notranslate"><span class="pre">-----BEGIN</span></code>, DER otherwise</p></td>
+<td><p>no</p></td>
+<td><p>private key (PKCS#8; PKCS#1 for RSA) or public key
+(SubjectPublicKeyInfo)</p></td>
+<td><p>one unencrypted block: <code class="docutils literal notranslate"><span class="pre">PRIVATE</span> <span class="pre">KEY</span></code>, <code class="docutils literal notranslate"><span class="pre">RSA</span> <span class="pre">PRIVATE</span> <span class="pre">KEY</span></code> (RSA) or
+<code class="docutils literal notranslate"><span class="pre">PUBLIC</span> <span class="pre">KEY</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>ML-KEM, ML-DSA</p></td>
+<td><p>PQC</p></td>
+<td><p>raw</p></td>
+<td><p>public key only, of the algorithm’s encoded public key size</p></td>
+<td><p>no</p></td>
+<td><p>no</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>PKCS#11 does not import asymmetric keys. Encrypted PEM is always rejected.</p>
+</section>
+<section id="key-export-formats">
+<span id="crypto-key-export-formats"></span><h2><a class="toc-backref" href="#id20" role="doc-backlink">Key export formats</a><a class="headerlink" href="#key-export-formats" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">ExportKey()</span></code> and <code class="docutils literal notranslate"><span class="pre">GetExportKeySize()</span></code> return public key material only.
+For a key pair or a private key they encode its public half. Private and
+secret keys leave the daemon only wrapped (<code class="docutils literal notranslate"><span class="pre">WrapKey()</span></code>); exporting a
+symmetric key or a shared secret fails with <code class="docutils literal notranslate"><span class="pre">kKeyNotExportable</span></code>, even with
+<code class="docutils literal notranslate"><span class="pre">kExport</span></code> granted. Export checks <code class="docutils literal notranslate"><span class="pre">kExport</span></code> on the public-key permissions
+and fails with <code class="docutils literal notranslate"><span class="pre">kKeyOperationNotPermitted</span></code> without it.</p>
+<div class="pst-scrollable-table-container"><table class="table" id="id7">
+<caption><span class="caption-number">Table 24 </span><span class="caption-text">Export encodings per key type</span><a class="headerlink" href="#id7" title="Link to this table">#</a></caption>
+<colgroup>
+<col style="width: 16.0%" />
+<col style="width: 12.0%" />
+<col style="width: 18.0%" />
+<col style="width: 18.0%" />
+<col style="width: 18.0%" />
+<col style="width: 18.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Key type</p></th>
+<th class="head"><p>Provider</p></th>
+<th class="head"><p>Native (format unset)</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">kRaw</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">kDer</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">kPem</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>EC (P-256, P-384, P-521)</p></td>
+<td><p>OpenSSL</p></td>
+<td><p>DER</p></td>
+<td><p>uncompressed point <code class="docutils literal notranslate"><span class="pre">0x04||X||Y</span></code></p></td>
+<td><p>SubjectPublicKeyInfo</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">PUBLIC</span> <span class="pre">KEY</span></code> block</p></td>
+</tr>
+<tr class="row-odd"><td><p>RSA, Ed25519</p></td>
+<td><p>OpenSSL</p></td>
+<td><p>DER</p></td>
+<td><p>no</p></td>
+<td><p>SubjectPublicKeyInfo</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">PUBLIC</span> <span class="pre">KEY</span></code> block</p></td>
+</tr>
+<tr class="row-even"><td><p>ML-KEM, ML-DSA</p></td>
+<td><p>PQC</p></td>
+<td><p>raw</p></td>
+<td><p>encoded public key</p></td>
+<td><p>no</p></td>
+<td><p>no</p></td>
+</tr>
+<tr class="row-odd"><td><p>AES, HMAC, shared secrets</p></td>
+<td><p>any</p></td>
+<td><p>no</p></td>
+<td><p>no</p></td>
+<td><p>no</p></td>
+<td><p>no</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
 <section id="mac-operation-example">
-<h2><a class="toc-backref" href="#id16" role="doc-backlink">MAC Operation Example</a><a class="headerlink" href="#mac-operation-example" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id21" role="doc-backlink">MAC Operation Example</a><a class="headerlink" href="#mac-operation-example" title="Link to this heading">#</a></h2>
 <p>This section traces a complete HMAC-SHA256 operation from application code
 down to the OpenSSL <code class="docutils literal notranslate"><span class="pre">EVP_MAC</span></code> API.</p>
 <section id="step-1-resolve-the-key-slot">
-<h3><a class="toc-backref" href="#id17" role="doc-backlink">Step 1 — Resolve the key slot</a><a class="headerlink" href="#step-1-resolve-the-key-slot" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id22" role="doc-backlink">Step 1 — Resolve the key slot</a><a class="headerlink" href="#step-1-resolve-the-key-slot" title="Link to this heading">#</a></h3>
 <div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="c1">// Application code (client side)</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">stack</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CreateCryptoStack</span><span class="p">(</span><span class="n">stack_config</span><span class="p">).</span><span class="n">value</span><span class="p">();</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">ctx</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="n">stack</span><span class="o">-&gt;</span><span class="n">CreateCryptoContext</span><span class="p">().</span><span class="n">value</span><span class="p">();</span>
@@ -792,7 +951,7 @@ down to the OpenSSL <code class="docutils literal notranslate"><span class="pre"
 → <code class="docutils literal notranslate"><span class="pre">KeySlotDataNode</span></code> stored in <code class="docutils literal notranslate"><span class="pre">DataManager</span></code> → <code class="docutils literal notranslate"><span class="pre">slot_node_id</span></code> returned.</p>
 </section>
 <section id="step-2-load-the-key">
-<h3><a class="toc-backref" href="#id18" role="doc-backlink">Step 2 — Load the key</a><a class="headerlink" href="#step-2-load-the-key" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id23" role="doc-backlink">Step 2 — Load the key</a><a class="headerlink" href="#step-2-load-the-key" title="Link to this heading">#</a></h3>
 <div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="c1">// Create a key management context and load the key explicitly.</span>
 <span class="c1">// This step allows reuse of the same key across multiple MAC contexts.</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">km</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ctx</span><span class="o">-&gt;</span><span class="n">CreateKeyManagementContext</span><span class="p">(</span><span class="n">KeyManagementContextConfig</span><span class="p">{}).</span><span class="n">value</span><span class="p">();</span>
@@ -822,7 +981,7 @@ and sets <code class="docutils literal notranslate"><span class="pre">ref_count<
 </ol>
 </section>
 <section id="step-3-create-the-mac-context-context-creation-with-key-binding">
-<h3><a class="toc-backref" href="#id19" role="doc-backlink">Step 3 — Create the MAC context (context creation with key binding)</a><a class="headerlink" href="#step-3-create-the-mac-context-context-creation-with-key-binding" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id24" role="doc-backlink">Step 3 — Create the MAC context (context creation with key binding)</a><a class="headerlink" href="#step-3-create-the-mac-context-context-creation-with-key-binding" title="Link to this heading">#</a></h3>
 <div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="n">MacContextConfig</span><span class="w"> </span><span class="n">mac_cfg</span><span class="p">;</span>
 <span class="n">mac_cfg</span><span class="p">.</span><span class="n">SetAlgorithm</span><span class="p">(</span><span class="s">"HMAC-SHA256"</span><span class="p">).</span><span class="n">SetKey</span><span class="p">(</span><span class="n">key_guard</span><span class="p">);</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">mac</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ctx</span><span class="o">-&gt;</span><span class="n">CreateMacContext</span><span class="p">(</span><span class="n">mac_cfg</span><span class="p">).</span><span class="n">value</span><span class="p">();</span>
@@ -860,7 +1019,7 @@ its constructor calls <code class="docutils literal notranslate"><span class="pr
 <span class="w">    </span><span class="p">.</span><span class="n">provider_id</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w">  </span><span class="c1">// numeric ID assigned by ProviderManager</span>
 <span class="w">    </span><span class="p">.</span><span class="n">key_node_id</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="n">key_ref_node_id</span><span class="p">,</span>
 <span class="w">    </span><span class="p">.</span><span class="n">bound_key_handler</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">key_binding_result</span><span class="p">.</span><span class="n">key_handler</span><span class="p">.</span><span class="n">get</span><span class="p">()</span>
-<span class="w">                         </span><span class="c1">// non-owning raw pointer, valid during init only</span>
+<span class="w">                         </span><span class="c1">// non-owning raw pointer, valid until the context is closed</span>
 <span class="p">};</span>
 </pre></div>
 </div>
@@ -879,10 +1038,9 @@ without RTTI).</p></li>
 verified.</p></li>
 <li><p>Calls <code class="docutils literal notranslate"><span class="pre">GetRawKeyBytes(key_len)</span></code> to obtain a direct pointer to the
 heap-allocated key material.</p></li>
-<li><p>Stores <code class="docutils literal notranslate"><span class="pre">init_params</span></code>; the actual <code class="docutils literal notranslate"><span class="pre">EVP_MAC_init(m_ctx,</span> <span class="pre">key_bytes,</span>
-<span class="pre">key_len,</span> <span class="pre">params)</span></code> call (with <code class="docutils literal notranslate"><span class="pre">OSSL_PARAM</span></code> selecting the digest) is
-deferred to <code class="docutils literal notranslate"><span class="pre">InitMac()</span></code> so the context can be re-initialized on
-<code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code> without re-fetching the MAC object.</p></li>
+<li><p>Keeps the bound key pointer, reads the operation mode from the CTX_CREATE <code class="docutils literal notranslate"><span class="pre">ContextMode</span></code>, and leaves the context <code class="docutils literal notranslate"><span class="pre">IDLE</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">InitMac()</span></code> calls <code class="docutils literal notranslate"><span class="pre">EVP_MAC_init(m_ctx,</span> <span class="pre">key_bytes,</span> <span class="pre">key_len,</span> <span class="pre">params)</span></code>, with <code class="docutils literal notranslate"><span class="pre">OSSL_PARAM</span></code> selecting the digest, on <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code>.
+A later <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code> re-initializes the context without fetching the MAC object again.</p></li>
 </ul>
 </li>
 </ol>
@@ -891,32 +1049,42 @@ client.  The key material is ready to be consumed by <code class="docutils liter
 the <code class="docutils literal notranslate"><span class="pre">OpenSslKeyHandler</span></code> retains the authoritative copy until it is released.</p>
 </section>
 <section id="step-4-perform-mac-operations">
-<h3><a class="toc-backref" href="#id20" role="doc-backlink">Step 4 — Perform MAC operations</a><a class="headerlink" href="#step-4-perform-mac-operations" title="Link to this heading">#</a></h3>
-<div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="n">mac</span><span class="o">-&gt;</span><span class="n">Update</span><span class="p">(</span><span class="n">span_of_data</span><span class="p">);</span>
+<h3><a class="toc-backref" href="#id25" role="doc-backlink">Step 4 — Perform MAC operations</a><a class="headerlink" href="#step-4-perform-mac-operations" title="Link to this heading">#</a></h3>
+<div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="n">mac</span><span class="o">-&gt;</span><span class="n">Init</span><span class="p">();</span>
+<span class="n">mac</span><span class="o">-&gt;</span><span class="n">Update</span><span class="p">(</span><span class="n">span_of_data</span><span class="p">);</span>
 <span class="n">mac</span><span class="o">-&gt;</span><span class="n">Update</span><span class="p">(</span><span class="n">more_data</span><span class="p">);</span>
 <span class="k">auto</span><span class="w"> </span><span class="n">mac_tag</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">mac</span><span class="o">-&gt;</span><span class="n">Finalize</span><span class="p">().</span><span class="n">value</span><span class="p">();</span>
 </pre></div>
 </div>
-<p><strong>Daemon side</strong> — each <code class="docutils literal notranslate"><span class="pre">Update</span></code> becomes <code class="docutils literal notranslate"><span class="pre">MAC_UPDATE</span></code>:</p>
+<p><strong>Daemon side</strong> — <code class="docutils literal notranslate"><span class="pre">Init</span></code> becomes <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code>:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor::Execute</span></code> accepts <code class="docutils literal notranslate"><span class="pre">MAC_INIT</span></code> in any state and calls <code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::InitMac()</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">InitMac()</span></code> calls <code class="docutils literal notranslate"><span class="pre">EVP_MAC_init</span></code> with the bound key, and the executor moves the stream from <code class="docutils literal notranslate"><span class="pre">IDLE</span></code> to <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED</span></code>.</p></li>
+<li><p>A single-shot <code class="docutils literal notranslate"><span class="pre">MAC_SS</span></code> is rejected with <code class="docutils literal notranslate"><span class="pre">kOperationInProgress</span></code> from here until <code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code>, <code class="docutils literal notranslate"><span class="pre">MAC_VERIFY</span></code> or <code class="docutils literal notranslate"><span class="pre">MAC_RESET</span></code>.</p></li>
+</ol>
+<p>Each <code class="docutils literal notranslate"><span class="pre">Update</span></code> becomes <code class="docutils literal notranslate"><span class="pre">MAC_UPDATE</span></code>:</p>
 <ol class="arabic simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">MediatorImpl::ForwardSingleOperation</span></code> looks up the <code class="docutils literal notranslate"><span class="pre">ContextDataNode</span></code>
 by <code class="docutils literal notranslate"><span class="pre">context_node_id</span></code> → <code class="docutils literal notranslate"><span class="pre">MacHandlerImpl::Execute(MAC_UPDATE,</span> <span class="pre">params)</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor::Execute</span></code> validates the stream transition
-(<code class="docutils literal notranslate"><span class="pre">IDLE</span> <span class="pre">→</span> <span class="pre">STREAM_INITIALIZED</span></code> on first update; <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED</span> <span class="pre">→</span> <span class="pre">STREAM_ACTIVE</span></code>
-on subsequent updates) and calls <code class="docutils literal notranslate"><span class="pre">MacHandlerImpl::UpdateMac(dataToMac)</span></code>.</p></li>
-<li><p>The handler extracts raw bytes via <code class="docutils literal notranslate"><span class="pre">ExtractBufferData</span></code> then calls
-<code class="docutils literal notranslate"><span class="pre">EVP_MAC_update(m_ctx,</span> <span class="pre">data,</span> <span class="pre">len)</span></code> to feed data into the running HMAC.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor::Execute</span></code> moves the stream from <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED</span></code> to <code class="docutils literal notranslate"><span class="pre">STREAM_ACTIVE</span></code> on the first update and leaves <code class="docutils literal notranslate"><span class="pre">STREAM_ACTIVE</span></code> unchanged on later ones.
+An update in <code class="docutils literal notranslate"><span class="pre">IDLE</span></code> is rejected with <code class="docutils literal notranslate"><span class="pre">kInvalidStreamOperation</span></code>.
+It then resolves <code class="docutils literal notranslate"><span class="pre">param[0]</span></code> to a byte span and calls <code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::UpdateMac(data)</span></code>.</p></li>
+<li><p>The handler calls <code class="docutils literal notranslate"><span class="pre">EVP_MAC_update(m_ctx,</span> <span class="pre">data,</span> <span class="pre">len)</span></code> to feed the chunk into the running HMAC.</p></li>
 </ol>
 <p><code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code>:</p>
 <ol class="arabic simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor</span></code> validates <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED/ACTIVE</span> <span class="pre">→</span> <span class="pre">IDLE</span></code> transition.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::FinalizeMac</span></code> → <code class="docutils literal notranslate"><span class="pre">EVP_MAC_final(m_ctx,</span> <span class="pre">output,</span>
+<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor</span></code> validates <code class="docutils literal notranslate"><span class="pre">STREAM_INITIALIZED/ACTIVE</span> <span class="pre">→</span> <span class="pre">IDLE</span></code> transition,
+resolves the tag buffer and rejects one smaller than <code class="docutils literal notranslate"><span class="pre">GetMacSize()</span></code>.
+<code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code> takes only the tag buffer, and message data arrives only through <code class="docutils literal notranslate"><span class="pre">MAC_UPDATE</span></code>.
+A verify-mode context rejects <code class="docutils literal notranslate"><span class="pre">MAC_FINALIZE</span></code> with <code class="docutils literal notranslate"><span class="pre">kInvalidOperation</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">OpenSslHmacHandler::FinalizeMac(tag)</span></code> → <code class="docutils literal notranslate"><span class="pre">EVP_MAC_final(m_ctx,</span> <span class="pre">output,</span>
 <span class="pre">&amp;hmac_len,</span> <span class="pre">buf_len)</span></code> writes the 32-byte HMAC-SHA256 tag into the
-client-provided shared-memory buffer.</p></li>
+client-provided shared-memory buffer and returns its length.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">MacExecutor</span></code> returns that length to the client as <code class="docutils literal notranslate"><span class="pre">param[0]</span></code>.</p></li>
 </ol>
 </section>
 <section id="step-5-release-resources">
-<h3><a class="toc-backref" href="#id21" role="doc-backlink">Step 5 — Release resources</a><a class="headerlink" href="#step-5-release-resources" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id26" role="doc-backlink">Step 5 — Release resources</a><a class="headerlink" href="#step-5-release-resources" title="Link to this heading">#</a></h3>
 <div class="highlight-cpp notranslate"><div class="highlight"><pre><span></span><span class="n">mac</span><span class="p">.</span><span class="n">reset</span><span class="p">();</span><span class="w">       </span><span class="c1">// ~MacContext() → CTX_CLOSE</span>
 <span class="n">key_guard</span><span class="p">.</span><span class="n">reset</span><span class="p">();</span><span class="w"> </span><span class="c1">// ~CryptoResourceGuard() → KEY_RELEASE</span>
 </pre></div>
@@ -943,10 +1111,10 @@ its <code class="docutils literal notranslate"><span class="pre">shared_ptr</spa
 </section>
 </section>
 <section id="thread-safety">
-<h2><a class="toc-backref" href="#id22" role="doc-backlink">Thread Safety</a><a class="headerlink" href="#thread-safety" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id27" role="doc-backlink">Thread Safety</a><a class="headerlink" href="#thread-safety" title="Link to this heading">#</a></h2>
 <p>The key management subsystem uses a three-level lock hierarchy:</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id6">
-<caption><span class="caption-number">Table 23 </span><span class="caption-text">Lock Hierarchy</span><a class="headerlink" href="#id6" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id8">
+<caption><span class="caption-number">Table 25 </span><span class="caption-text">Lock Hierarchy</span><a class="headerlink" href="#id8" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 15.0%" />
 <col style="width: 35.0%" />
@@ -989,7 +1157,7 @@ increment/decrement; the <code class="docutils literal notranslate"><span class=
 <code class="docutils literal notranslate"><span class="pre">m_referencing_clients</span></code> vector updates inside <code class="docutils literal notranslate"><span class="pre">AddRef</span></code> / <code class="docutils literal notranslate"><span class="pre">Release</span></code>.</p>
 </section>
 <section id="multi-client-key-deduplication">
-<h2><a class="toc-backref" href="#id23" role="doc-backlink">Multi-Client Key Deduplication</a><a class="headerlink" href="#multi-client-key-deduplication" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id28" role="doc-backlink">Multi-Client Key Deduplication</a><a class="headerlink" href="#multi-client-key-deduplication" title="Link to this heading">#</a></h2>
 <p>When multiple client processes resolve and load the <strong>same</strong> slot
 simultaneously:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>App1: RESOLVE_RESOURCE("HmacSlot") → slot_node_id_A
@@ -1015,15 +1183,15 @@ conflict, looks up the winning node via <code class="docutils literal notranslat
 immediately — no key material leaks.</p>
 </section>
 <section id="access-control">
-<h2><a class="toc-backref" href="#id24" role="doc-backlink">Access Control</a><a class="headerlink" href="#access-control" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id29" role="doc-backlink">Access Control</a><a class="headerlink" href="#access-control" title="Link to this heading">#</a></h2>
 </section>
 <section id="pkcs-11-session-management">
-<span id="pkcs11-session-management"></span><h2><a class="toc-backref" href="#id25" role="doc-backlink">PKCS#11 Session Management</a><a class="headerlink" href="#pkcs-11-session-management" title="Link to this heading">#</a></h2>
+<span id="pkcs11-session-management"></span><h2><a class="toc-backref" href="#id30" role="doc-backlink">PKCS#11 Session Management</a><a class="headerlink" href="#pkcs-11-session-management" title="Link to this heading">#</a></h2>
 <p>The PKCS#11 provider manages sessions, login state, and key object lifetime
 differently from the OpenSSL provider.  This section documents the design
 decisions and their rationale.</p>
 <section id="session-pools">
-<h3><a class="toc-backref" href="#id26" role="doc-backlink">Session Pools</a><a class="headerlink" href="#session-pools" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id31" role="doc-backlink">Session Pools</a><a class="headerlink" href="#session-pools" title="Link to this heading">#</a></h3>
 <p>Each <code class="docutils literal notranslate"><span class="pre">Pkcs11Provider</span></code> maintains two pools of PKCS#11 sessions — one for
 Read-Only (RO) and one for Read-Write (RW) operations.  The pools are
 protected by <code class="docutils literal notranslate"><span class="pre">m_poolMutex</span></code> so that the RPC thread pool can acquire and
@@ -1040,7 +1208,7 @@ module-slot pair.</p></li>
 </ol>
 </section>
 <section id="session-key-pinning-and-operation-borrow">
-<h3><a class="toc-backref" href="#id27" role="doc-backlink">Session key pinning and operation borrow</a><a class="headerlink" href="#session-key-pinning-and-operation-borrow" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id32" role="doc-backlink">Session key pinning and operation borrow</a><a class="headerlink" href="#session-key-pinning-and-operation-borrow" title="Link to this heading">#</a></h3>
 <p>PKCS#11 v2.40 §5.7 states that <strong>session objects</strong> (<code class="docutils literal notranslate"><span class="pre">CKA_TOKEN=false</span></code>) are
 destroyed when the session that created them is closed.  They are visible to
 all sessions of the same application, but the <em>creating</em> session must remain
@@ -1062,7 +1230,7 @@ restriction and may be borrowed concurrently.  The borrow is released
 automatically when the <code class="docutils literal notranslate"><span class="pre">ResolvedKey</span></code> goes out of scope.</p>
 </section>
 <section id="thread-safe-login-state">
-<h3><a class="toc-backref" href="#id28" role="doc-backlink">Thread-safe login state</a><a class="headerlink" href="#thread-safe-login-state" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id33" role="doc-backlink">Thread-safe login state</a><a class="headerlink" href="#thread-safe-login-state" title="Link to this heading">#</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">TokenAuthGuard</span></code> maintains a reference-counted login state:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">EnsureUserState</span></code>: if <code class="docutils literal notranslate"><span class="pre">m_activeUserCount</span> <span class="pre">==</span> <span class="pre">0</span></code>, calls <code class="docutils literal notranslate"><span class="pre">C_Login</span></code>;
@@ -1074,7 +1242,7 @@ when it reaches zero.  Protected by <code class="docutils literal notranslate"><
 concurrent crypto operations that each require a logged-in session.</p>
 </section>
 <section id="session-validation">
-<h3><a class="toc-backref" href="#id29" role="doc-backlink">Session validation</a><a class="headerlink" href="#session-validation" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id34" role="doc-backlink">Session validation</a><a class="headerlink" href="#session-validation" title="Link to this heading">#</a></h3>
 <p>Before executing a cryptographic operation, the handler calls
 <code class="docutils literal notranslate"><span class="pre">Pkcs11Provider::ValidateSession(session)</span></code> which invokes
 <code class="docutils literal notranslate"><span class="pre">C_GetSessionInfo</span></code>.  If the session has become invalid (e.g. device
@@ -1082,7 +1250,7 @@ removal), the operation returns <code class="docutils literal notranslate"><span
 propagating a cryptic PKCS#11 error code.</p>
 </section>
 <section id="multi-token-coexistence">
-<h3><a class="toc-backref" href="#id30" role="doc-backlink">Multi-Token Coexistence</a><a class="headerlink" href="#multi-token-coexistence" title="Link to this heading">#</a></h3>
+<h3><a class="toc-backref" href="#id35" role="doc-backlink">Multi-Token Coexistence</a><a class="headerlink" href="#multi-token-coexistence" title="Link to this heading">#</a></h3>
 <p>The <code class="docutils literal notranslate"><span class="pre">Pkcs11ProviderFactory</span></code> supports multiple tokens from the same
 PKCS#11 library (e.g. multiple SoftHSM slots).  Each <code class="docutils literal notranslate"><span class="pre">Pkcs11TokenEntry</span></code>
 in <code class="docutils literal notranslate"><span class="pre">Pkcs11Config</span></code> becomes a separate <code class="docutils literal notranslate"><span class="pre">Pkcs11Provider</span></code> instance that
@@ -1106,7 +1274,7 @@ are fully isolated between tokens.</p>
 </section>
 </section>
 <section id="id1">
-<h2><a class="toc-backref" href="#id31" role="doc-backlink">Access Control</a><a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id36" role="doc-backlink">Access Control</a><a class="headerlink" href="#id1" title="Link to this heading">#</a></h2>
 <p>Access decisions are centralized in <code class="docutils literal notranslate"><span class="pre">AccessPolicyEnforcer</span></code>.  The enforcer
 is called at two independent points:</p>
 <ol class="arabic simple">
@@ -1127,10 +1295,10 @@ listed provider.</p></li>
 mediator’s routing, the enforcer rejects unauthorized operations.</p>
 </section>
 <section id="configuration">
-<h2><a class="toc-backref" href="#id32" role="doc-backlink">Configuration</a><a class="headerlink" href="#configuration" title="Link to this heading">#</a></h2>
+<h2><a class="toc-backref" href="#id37" role="doc-backlink">Configuration</a><a class="headerlink" href="#configuration" title="Link to this heading">#</a></h2>
 <p>Each key slot is described by a <code class="docutils literal notranslate"><span class="pre">KeySlotConfig</span></code>:</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id7">
-<caption><span class="caption-number">Table 24 </span><span class="caption-text">KeySlotConfig Fields</span><a class="headerlink" href="#id7" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id9">
+<caption><span class="caption-number">Table 26 </span><span class="caption-text">KeySlotConfig Fields</span><a class="headerlink" href="#id9" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 25.0%" />
 <col style="width: 15.0%" />
@@ -1182,7 +1350,7 @@ façade maps this string to a concrete <code class="docutils literal notranslate
 </table>
 </div>
 <section id="deployment-descriptor">
-<span id="id2"></span><h3><a class="toc-backref" href="#id33" role="doc-backlink">Deployment Descriptor</a><a class="headerlink" href="#deployment-descriptor" title="Link to this heading">#</a></h3>
+<span id="id2"></span><h3><a class="toc-backref" href="#id38" role="doc-backlink">Deployment Descriptor</a><a class="headerlink" href="#deployment-descriptor" title="Link to this heading">#</a></h3>
 <p>All dynamic per-slot data that is too volatile to bake into a compiled catalog
 is stored in a deployment descriptor file referenced by
 <code class="docutils literal notranslate"><span class="pre">KeySlotConfig::deployment_path</span></code>.  The file is read at slot load time by
@@ -1280,8 +1448,7 @@ and one dep in <code class="docutils literal notranslate"><span class="pre">daem
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">key_format</span></code></p></td>
 <td><p>Encoding of the file: <code class="docutils literal notranslate"><span class="pre">&quot;raw&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;pem&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;der&quot;</span></code>; any other
 value fails the load. When absent, the key type’s native format is
-used (raw for AES and HMAC; PEM, DER or a raw EC point detected
-from the data otherwise). Symmetric keys must be raw</p></td>
+used. See <a class="reference internal" href="#key-import-formats">Key import formats</a> for what each key type accepts</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">key</span></code></p></td>
 <td><p>Plain-text key material (hex/base64). <strong>For testing/development only.</strong></p></td>
@@ -1319,7 +1486,7 @@ from the data otherwise). Symmetric keys must be raw</p></td>
                   
 <div class="prev-next-area">
     <a class="left-prev"
-       href="../../../../score/crypto/src/daemon/common/storage/docs/architecture/design_decisions.html"
+       href="../daemon/common/storage/architecture/design_decisions.html"
        title="previous page">
       <i class="fa-solid fa-angle-left"></i>
       <div class="prev-next-info">
@@ -1365,6 +1532,9 @@ from the data otherwise). Symmetric keys must be raw</p></td>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#key-release">Key release</a></li>
 </ul>
 </li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#kem-operations">KEM operations</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#key-import-formats">Key import formats</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#key-export-formats">Key export formats</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mac-operation-example">MAC Operation Example</a><ul class="nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#step-1-resolve-the-key-slot">Step 1 — Resolve the key slot</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#step-2-load-the-key">Step 2 — Load the key</a></li>
