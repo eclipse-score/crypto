@@ -254,7 +254,7 @@ bazel_dep(name = "score_baselibs", version = "0.2.19")
 bazel_dep(name = "score_communication", version = "0.6.0")
 
 # score logging
-bazel_dep(name = "score_logging", version = "0.2.8")
+bazel_dep(name = "score_logging", version = "0.2.11")
 
 # Build settings utilities (bool_flag, string_flag, etc.)
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
