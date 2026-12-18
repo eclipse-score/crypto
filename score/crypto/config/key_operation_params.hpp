@@ -628,10 +628,21 @@ struct ImportKeyParams
     /// For public keys: DER/PEM, or algorithm-defined bytes with FormatType::kRaw.
     score::cpp::span<const uint8_t> key_data{};
 
-    /// @brief Encoding of key_data: DER, PEM, or algorithm-defined raw key bytes.
-    /// Supported encodings depend on the selected algorithm and provider.
-    /// Symmetric keys have no ASN.1 structure and must not be imported via this struct.
-    FormatType format{FormatType::kDer};
+    /// @brief Encoding format of key_data (see FormatType).
+    ///
+    /// std::nullopt (default) selects the native format of the key type:
+    /// - symmetric (AES, HMAC): raw bytes;
+    /// - PQC public keys (ML-KEM, ML-DSA): raw bytes;
+    /// - asymmetric: detected from the data: PEM when it starts with "-----BEGIN"
+    ///   (after optional whitespace), a raw uncompressed point when it starts with
+    ///   0x04 and the algorithm is EC, DER otherwise.
+    ///
+    /// An explicit format is enforced strictly: symmetric and PQC keys accept
+    /// only kRaw, other asymmetric keys kDer or kPem, and EC public keys also
+    /// kRaw. The architecture documentation lists the accepted encodings per
+    /// key type ("Key import formats"). Symmetric keys
+    /// must have the exact AES key length; an HMAC key may have any non-zero length.
+    std::optional<FormatType> format{std::nullopt};
 
     /// @brief Algorithm identifier for the imported key (required).
     AlgorithmId algorithm{};
