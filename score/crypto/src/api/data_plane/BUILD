@@ -21,6 +21,8 @@ cc_library(
         "src/buffer_shm_transcoder.hpp",
         "src/pool_allocator.cpp",
         "src/pool_allocator.hpp",
+        "src/pool_guarded_connection.cpp",
+        "src/pool_guarded_connection.hpp",
         "src/shm_memory_allocator.cpp",
         "src/shm_memory_allocator.hpp",
         "src/shm_memory_factory.cpp",
@@ -60,6 +62,37 @@ cc_test(
         "//score/crypto/types:common_types",
         "//score/crypto/src/daemon/control_plane:request_handler_hdr",
         "//score/crypto/src/daemon/mediator:mediator_operations",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "data_plane_test_doubles",
+    testonly = True,
+    hdrs = ["src/data_plane_test_doubles.hpp"],
+    visibility = ["//:__subpackages__"],
+    deps = ["//score/crypto/common:crypto_common"],
+)
+
+cc_test(
+    name = "pool_allocator_test",
+    srcs = ["src/pool_allocator_test.cpp"],
+    deps = [
+        ":data_plane_client",
+        ":data_plane_test_doubles",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "pool_guarded_connection_test",
+    srcs = ["src/pool_guarded_connection_test.cpp"],
+    deps = [
+        ":data_plane_client",
+        ":data_plane_test_doubles",
+        "//score/crypto/src/api/control_plane:control_plane_hdr",
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/control_plane",
         "@googletest//:gtest_main",
     ],
 )
