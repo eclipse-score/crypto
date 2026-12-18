@@ -13,3 +13,8 @@ This product includes FlatBuffers (https://github.com/google/flatbuffers),
 Copyright (c) 2014 Google LLC.
 Licensed under the Apache License, Version 2.0
 (https://www.apache.org/licenses/LICENSE-2.0).
+
+This product includes liboqs (https://github.com/open-quantum-safe/liboqs),
+Copyright (c) 2016-2024 The Open Quantum Safe project authors.
+Licensed under the MIT License
+(https://github.com/open-quantum-safe/liboqs/blob/5a1a854b0dc9f2141bdc771c555ee60c37950183/LICENSE.txt).
