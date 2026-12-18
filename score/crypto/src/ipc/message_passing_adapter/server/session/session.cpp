@@ -155,27 +155,62 @@ void Session::StartCleanupJob() noexcept
         return;
     }
 
-    const auto session = shared_from_this();
-    auto submit_result =
-        score::crypto::Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode>{std::monostate{}};
+    const auto submit_result = SubmitCleanupJob();
+    if (!submit_result.has_value())
+    {
+        // Reported as a failed attempt; the registry logs the final outcome.
+        score::mw::log::LogWarn() << "[MESSAGE_PASSING_SERVER] Failed to schedule disconnect cleanup for client_id="
+                                  << m_client_id << " (error=" << static_cast<int>(submit_result.error()) << ")";
+        FinishCleanup(false);
+    }
+}
+
+score::crypto::Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode>
+Session::SubmitCleanupJob() noexcept
+{
+    // Obtaining shared ownership and wrapping the job in a std::function may throw.
     try
     {
-        submit_result = m_cleanup_submitter.TrySubmitCleanup([session]() noexcept {
+        const auto session = shared_from_this();
+        return m_cleanup_submitter.TrySubmitCleanup([session]() noexcept {
             return session->RunCleanup();
         });
     }
+    // The callers log the returned error.
+    catch (const std::bad_alloc&)
+    {
+        return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kAllocationFailed);
+    }
     catch (...)
     {
-        score::mw::log::LogError() << "[MESSAGE_PASSING_SERVER] Cleanup submission threw for client_id=" << m_client_id;
-        FinishCleanup(false);
-        return;
+        return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInternalError);
     }
+}
+
+score::crypto::Expected<std::monostate, score::crypto::daemon::common::DaemonErrorCode>
+Session::TryScheduleCleanupRetry() noexcept
+{
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if ((m_state != SessionState::kCleanupFailed) || !m_cleanup_callback)
+        {
+            return score::crypto::make_unexpected(score::crypto::daemon::common::DaemonErrorCode::kInvalidState);
+        }
+        m_state = SessionState::kReadyForCleanup;
+    }
+
+    const auto submit_result = SubmitCleanupJob();
     if (!submit_result.has_value())
     {
-        score::mw::log::LogError() << "[MESSAGE_PASSING_SERVER] Failed to schedule disconnect cleanup for client_id="
-                                   << m_client_id << " (error=" << static_cast<int>(submit_result.error()) << ")";
-        FinishCleanup(false);
+        // No job was submitted, so no cleanup result will be reported for this attempt.
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_state == SessionState::kReadyForCleanup)
+        {
+            m_state = SessionState::kCleanupFailed;
+        }
+        return score::crypto::make_unexpected(submit_result.error());
     }
+    return {};
 }
 
 void Session::BeginDisconnect() noexcept
@@ -224,8 +259,9 @@ IWorkItemSubmitter::JobResult Session::RunCleanup() noexcept
     const bool cleanup_succeeded = cleanup_result.has_value();
     if (!cleanup_succeeded)
     {
-        score::mw::log::LogError() << "[MESSAGE_PASSING_SERVER] Disconnect cleanup failed for client_id=" << m_client_id
-                                   << " (error=" << static_cast<int>(cleanup_result.error()) << ")";
+        // The registry logs the final outcome (retry succeeded or client quarantined) as an error.
+        score::mw::log::LogWarn() << "[MESSAGE_PASSING_SERVER] Disconnect cleanup failed for client_id=" << m_client_id
+                                  << " (error=" << static_cast<int>(cleanup_result.error()) << ")";
     }
     FinishCleanup(cleanup_succeeded);
     if (!cleanup_result.has_value())
