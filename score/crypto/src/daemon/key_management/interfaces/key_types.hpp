@@ -210,7 +210,12 @@ struct UnwrapKeyRequest
 // SecureKeyBytes — move-only storage for temporary or provider-owned secrets
 // ---------------------------------------------------------------------------
 
-/// Bytes are securely zeroized on destruction.
+/// Bytes are securely zeroized on destruction, and before the buffer is replaced
+/// by move assignment.
+///
+/// Zeroization uses common::SecureZeroize, which the compiler is not allowed to
+/// optimise away. A plain loop over bytes that are about to be freed is a dead
+/// store, and the compiler may drop it.
 ///
 /// Allocate to the final size before filling the buffer. Do not resize or
 /// reallocate populated secret storage: discarded allocations cannot be wiped
@@ -224,20 +229,35 @@ struct SecureKeyBytes
 
     ~SecureKeyBytes()
     {
-        common::SecureZeroizeAndClear(bytes);
+        Wipe();
     }
 
     SecureKeyBytes(const SecureKeyBytes&) = delete;
     SecureKeyBytes& operator=(const SecureKeyBytes&) = delete;
     SecureKeyBytes(SecureKeyBytes&&) noexcept = default;
+
+    /// Zeroizes the bytes held so far, then takes over @p other's buffer.
     SecureKeyBytes& operator=(SecureKeyBytes&& other) noexcept
     {
         if (this != &other)
         {
-            common::SecureZeroizeAndClear(bytes);
+            Wipe();
             bytes = std::move(other.bytes);
         }
         return *this;
+    }
+
+    /// Securely zeroize the bytes in place; the size is kept.
+    void Zeroize() noexcept
+    {
+        common::SecureZeroize(bytes.data(), bytes.size());
+    }
+
+    /// Securely zeroize, then clear the bytes.
+    void Wipe() noexcept
+    {
+        Zeroize();
+        bytes.clear();
     }
 };
 
