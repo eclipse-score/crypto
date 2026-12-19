@@ -26,6 +26,7 @@
 #include "score/crypto/src/daemon/control_plane/control_protocol.h"
 #include "score/crypto/src/daemon/key_management/interfaces/key_management_operations.hpp"
 #include "score/crypto/src/daemon/mediator/mediator_operations.hpp"
+#include "score/crypto/contexts/src/size_conversion.hpp"
 
 #include "score/result/result.h"
 #include "score/span.hpp"
@@ -33,7 +34,6 @@
 #include "score/mw/log/logging.h"
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 #include <memory>
 #include <optional>
@@ -445,11 +445,16 @@ score::Result<std::size_t> KeyManagementContextImpl::GetExportKeySize(const Cryp
         return score::Result<std::size_t>{score::unexpect, reply.error()};
     }
     const auto* size = std::get_if<std::uint64_t>(&reply.value().parameters[0]);
-    if (!size || *size > std::numeric_limits<std::size_t>::max())
+    if (!size)
     {
         return score::Result<std::size_t>{score::unexpect, MakeError(CryptoErrorCode::kOperationFailed)};
     }
-    return static_cast<std::size_t>(*size);
+    const auto converted = ToSize(*size);
+    if (!converted.has_value())
+    {
+        return score::Result<std::size_t>{score::unexpect, MakeError(CryptoErrorCode::kOperationFailed)};
+    }
+    return converted.value();
 }
 
 score::Result<std::size_t> KeyManagementContextImpl::ExportKey(const CryptoResourceId& key,
@@ -713,11 +718,16 @@ score::Result<std::size_t> KeyManagementContextImpl::GetEncapsulationCiphertextS
         return score::Result<std::size_t>{score::unexpect, reply.error()};
     }
     const auto* size = std::get_if<std::uint64_t>(&reply.value().parameters[0]);
-    if (!size || *size == 0U || *size > std::numeric_limits<std::size_t>::max())
+    if (!size || *size == 0U)
     {
         return score::Result<std::size_t>{score::unexpect, MakeError(CryptoErrorCode::kOperationFailed)};
     }
-    return static_cast<std::size_t>(*size);
+    const auto converted = ToSize(*size);
+    if (!converted.has_value())
+    {
+        return score::Result<std::size_t>{score::unexpect, MakeError(CryptoErrorCode::kOperationFailed)};
+    }
+    return converted.value();
 }
 
 score::Result<EncapsulationResult> KeyManagementContextImpl::EncapsulateKey(const EncapsulateKeyParams& params,
