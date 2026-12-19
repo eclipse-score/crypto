@@ -80,51 +80,19 @@
     "url": "https://eclipse-score.github.io/crypto/pr-542/"
   },
   {
-    "version": "v0.1.0",
-    "url": "https://eclipse-score.github.io/crypto/v0.1.0/"
-  },
-  {
     "version": "pr-543",
     "url": "https://eclipse-score.github.io/crypto/pr-543/"
-  },
-  {
-    "version": "pr-544",
-    "url": "https://eclipse-score.github.io/crypto/pr-544/"
-  },
-  {
-    "version": "pr-545",
-    "url": "https://eclipse-score.github.io/crypto/pr-545/"
-  },
-  {
-    "version": "pr-548",
-    "url": "https://eclipse-score.github.io/crypto/pr-548/"
-  },
-  {
-    "version": "pr-547",
-    "url": "https://eclipse-score.github.io/crypto/pr-547/"
-  },
-  {
-    "version": "pr-550",
-    "url": "https://eclipse-score.github.io/crypto/pr-550/"
-  },
-  {
-    "version": "pr-551",
-    "url": "https://eclipse-score.github.io/crypto/pr-551/"
-  },
-  {
-    "version": "pr-552",
-    "url": "https://eclipse-score.github.io/crypto/pr-552/"
   },
   {
     "version": "pr-553",
     "url": "https://eclipse-score.github.io/crypto/pr-553/"
   },
   {
-    "version": "pr-554",
-    "url": "https://eclipse-score.github.io/crypto/pr-554/"
-  },
-  {
     "version": "pr-555",
     "url": "https://eclipse-score.github.io/crypto/pr-555/"
+  },
+  {
+    "version": "v0.1.0",
+    "url": "https://eclipse-score.github.io/crypto/v0.1.0/"
   }
 ]
