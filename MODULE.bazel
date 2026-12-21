@@ -167,7 +167,7 @@ bazel_dep(name = "score_crates", version = "0.0.16")
 # *******************************************************************************
 # QNX IFS (Image File System) toolchain for building boot images
 # *******************************************************************************
-bazel_dep(name = "score_rules_imagefs", version = "0.0.3", dev_dependency = True)
+bazel_dep(name = "score_rules_imagefs", version = "0.2.1", dev_dependency = True)
 
 imagefs = use_extension("@score_rules_imagefs//extensions:imagefs.bzl", "imagefs", dev_dependency = True)
 imagefs.toolchain(
@@ -200,7 +200,7 @@ use_repo(
 # OpenSSL
 # *******************************************************************************
 
-bazel_dep(name = "score_openssl", version = "0.2.2")
+bazel_dep(name = "score_openssl", version = "0.2.3")
 
 # *******************************************************************************
 # SoftHSMv2
@@ -244,14 +244,14 @@ bazel_dep(name = "rules_pkg", version = "1.2.0")
 bazel_dep(name = "score_docs_as_code", version = "10.0.0")
 
 #process
-bazel_dep(name = "score_process_description", version = "2.2.5")
-bazel_dep(name = "score_platform", version = "0.7.7")
+bazel_dep(name = "score_process_description", version = "2.3.2")
+bazel_dep(name = "score_platform", version = "0.8.0")
 
 # score baselibs
-bazel_dep(name = "score_baselibs", version = "0.2.19")
+bazel_dep(name = "score_baselibs", version = "0.3.0")
 
 # score communication
-bazel_dep(name = "score_communication", version = "0.6.0")
+bazel_dep(name = "score_communication", version = "0.8.0")
 
 # score logging
 bazel_dep(name = "score_logging", version = "0.2.11")
@@ -263,7 +263,7 @@ bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "googletest", version = "1.18.0")
 
 bazel_dep(name = "score_qnx_unit_tests", version = "0.3.0", dev_dependency = True)
-bazel_dep(name = "score_itf", version = "0.7.0", dev_dependency = True)
+bazel_dep(name = "score_itf", version = "1.0.1", dev_dependency = True)
 
 # Provide the tools from the devcontainer to Bazel
-bazel_dep(name = "score_devcontainer", version = "1.15.0")
+bazel_dep(name = "score_devcontainer", version = "1.16.0")
