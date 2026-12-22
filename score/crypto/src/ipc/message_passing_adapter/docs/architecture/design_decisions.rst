@@ -255,3 +255,129 @@ chains, reporting initialization failures before listening starts, and
 supporting a stopped-to-started lifecycle would also require additional
 orchestration. The custom executor keeps these admission and lifecycle policies
 together, at the cost of owning their synchronization.
+
+
+.. dec_rec:: Bounded Recovery of Quarantined Connections
+  :id: dec_rec__crypto__ipc_quarantine_recovery
+  :version: 1
+  :status: proposed
+  :context: doc__crypto_crypto_architecture
+  :decision: Retry a failed disconnect cleanup once on the cleanup executor, count a cleanup as successful only when no client data is left, and release a quarantined client ID and its capacity reservations only after such a success.
+  :affects: comp__ipc_message_passing_adapter
+
+Quarantine and Recovery after Failed Disconnect Cleanup
+*******************************************************
+
+Context
+^^^^^^^
+
+When the disconnect cleanup of a client fails, its daemon-side resources may
+still exist. The registry therefore quarantines the client: its ``ClientId`` is
+not reused, so a later connection cannot inherit the leftovers, and its global
+and per-UID capacity reservations are retained. Without recovery, every failed
+cleanup reduces the connection capacity of the daemon for good.
+
+What can fail in the daemon's cleanup callback:
+
+* ``IDataManager::deleteClientNodes`` is the only step that reports a failure.
+  It fails on an inconsistent in-memory node structure (a child or parent that
+  cannot be found, an entry node missing from the index). It continues past
+  such errors, so a single call already removes everything it can reach. A
+  repeated call fails again on the same inconsistency, or finds nothing left.
+* ``KeyManagementService::CleanupClient`` and
+  ``CertManagementService::CleanupClient`` return no result.
+* Any step can throw, for example on allocation failure. ``Session`` turns the
+  exception into a failed attempt. This is the case in which an attempt leaves
+  work that a repeated call can complete.
+* The cleanup job itself can fail to be submitted (executor stopping, cleanup
+  queue full, allocation failure).
+
+All steps are safe to repeat: ``deleteClientNodes`` removes only nodes that are
+still indexed for the client, and the key and certificate services release only
+references the client still holds.
+
+Decision
+^^^^^^^^
+
+* A failed cleanup moves the client to ``kCleanupRetryPending`` and submits one
+  retry (``kMaxDisconnectCleanupRetries`` = 1) through
+  ``Session::TryScheduleCleanupRetry``. The retry is a new cleanup job on the
+  work-item executor; it is submitted from the completion of the failed attempt,
+  after the registry lock is released. An idle worker takes it, otherwise it is
+  queued like any cleanup job. The worker that ran the failed attempt may still
+  be returning while another worker starts the retry, but the cleanup callback
+  never runs concurrently for one client. There is no time-based backoff.
+* ``deleteClientNodes`` reports success only when the data manager holds no
+  node, entry-node index or busy mark for the client any more. A successful
+  retry therefore proves that no client data is left in the data manager,
+  instead of succeeding because the entry-node index is already empty.
+* The client ID and its reservations are released only when an attempt
+  succeeds, through the same path as a first successful cleanup.
+* When the retry fails or cannot be submitted, the client stays
+  ``kConnectionQuarantined``. An error is logged once with the client ID, UID
+  and quarantined count; a retry refused while the server stops is logged as a
+  warning, since it is expected then.
+* A cleanup that succeeds but finds no UID reservation is an internal
+  accounting inconsistency that a retry cannot repair. The client stays
+  quarantined without retry and an error is logged.
+* A detached connection counts as a pending disconnect until its outcome is
+  final (released or quarantined). ``WaitForAllConnectionsClosed`` therefore
+  waits for the retry, so the server's shutdown does not cut it off. With one
+  retry, this wait stays bounded.
+* ``SessionRegistry::GetQuarantinedConnectionCount`` reports the number of
+  quarantined clients for diagnostics.
+
+Consequences
+^^^^^^^^^^^^
+
+* Capacity lost to a cleanup that was aborted by an exception is recovered.
+* A cleanup that fails on an inconsistent node structure still fails on retry,
+  and the client stays quarantined. Each such client keeps one connection slot
+  of the global and per-UID capacity until the daemon restarts. This residual
+  risk is visible in the log and through the quarantined count.
+* The key and certificate cleanup report no failure, so their leftovers are not
+  detected; the retry repeats them, which is safe.
+* A retry occupies a worker for the duration of one cleanup; while it runs, that
+  worker is not available for request admission.
+* Shutdown waits for at most one retry per failed client. Retries already
+  submitted when the executor stops still run before ``Join`` returns; new
+  retries are refused and the client stays quarantined.
+
+Alternatives Considered
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Permanent quarantine
+--------------------
+
+Keeping the previous behaviour is the simplest and safe for isolation, but
+every failed cleanup, including one aborted by a transient exception, reduces
+the connection capacity until the daemon restarts.
+
+Release the reservation without successful cleanup
+--------------------------------------------------
+
+Releasing the client ID and capacity after a failed cleanup restores capacity
+immediately, but leftovers of the failed cleanup could be inherited by a later
+connection that receives the same ``ClientId`` after the generation wraps. This
+weakens the isolation between clients and is not acceptable.
+
+Total cleanup in the data manager
+---------------------------------
+
+``deleteClientNodes`` could also erase every node still stored for the client,
+whether or not it is reachable from the entry-node index, and then verify that
+nothing is left. A retry after an inconsistency would then succeed. This
+discards state that is inconsistent for an unknown reason and changes the data
+manager beyond verifying its result; it can be added later if the residual
+risk above turns out to matter.
+
+Deferred retry
+--------------
+
+A retry could be triggered later, for example when an admission is rejected for
+capacity or when another client disconnects, so that a transient condition has
+time to clear. The known failure causes are either cleared by an immediate retry
+(an aborted attempt) or not cleared by any retry (an inconsistent structure), so
+deferring adds triggers and state without a known benefit. More retries or a
+time-based backoff would need a timer or delayed submission in the executor,
+which it does not provide.
