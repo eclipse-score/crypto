@@ -2,3 +2,6 @@ score/pqc_provider/src/*.rs text eol=lf
 score/pqc_provider/tests/*.rs text eol=lf
 score/pqc_provider/tests/BUILD text eol=lf
 score/tests/test_vectors/hash/*.bin binary
+
+# Preserve the trailing blank line in this pinned upstream header.
+score/pqc_provider/liboqs/src/kem/ml_kem/kem_ml_kem.h whitespace=-blank-at-eof
