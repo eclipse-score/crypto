@@ -234,6 +234,110 @@ public operation output, while shared-secret bytes never appear in IPC
 responses. KEM therefore has no separate daemon actor, handler family, or
 operation context.
 
+.. _crypto_key_import_formats:
+
+Key import formats
+------------------
+
+This table is the single reference for the encodings ``ImportKey()`` and
+file-backed key slots (``key_format``) accept. An unset format selects the
+native format of the key type. An explicit format is enforced strictly, and
+any combination not listed is rejected.
+
+.. list-table:: Accepted key encodings per key type
+   :header-rows: 1
+   :widths: 16 12 24 16 16 16
+
+   * - Key type
+     - Provider
+     - Native (format unset)
+     - ``kRaw``
+     - ``kDer``
+     - ``kPem``
+   * - AES
+     - OpenSSL, PKCS#11
+     - raw
+     - key bytes, exactly 16, 24 or 32
+     - no
+     - no
+   * - HMAC
+     - OpenSSL, PKCS#11
+     - raw
+     - key bytes, any non-zero length
+     - no
+     - no
+   * - EC (P-256, P-384, P-521)
+     - OpenSSL
+     - detected: PEM if the data starts with ``-----BEGIN``, raw point if
+       it starts with ``0x04``, DER otherwise
+     - public key only: uncompressed point ``0x04||X||Y``
+     - private key (PKCS#8 or SEC1) or public key (SubjectPublicKeyInfo)
+     - one unencrypted block: ``PRIVATE KEY``, ``EC PRIVATE KEY`` or
+       ``PUBLIC KEY``
+   * - RSA, Ed25519
+     - OpenSSL
+     - detected: PEM if the data starts with ``-----BEGIN``, DER otherwise
+     - no
+     - private key (PKCS#8; PKCS#1 for RSA) or public key
+       (SubjectPublicKeyInfo)
+     - one unencrypted block: ``PRIVATE KEY``, ``RSA PRIVATE KEY`` (RSA) or
+       ``PUBLIC KEY``
+   * - ML-KEM, ML-DSA
+     - PQC
+     - raw
+     - public key only, of the algorithm's encoded public key size
+     - no
+     - no
+
+PKCS#11 does not import asymmetric keys. Encrypted PEM is always rejected.
+
+.. _crypto_key_export_formats:
+
+Key export formats
+------------------
+
+``ExportKey()`` and ``GetExportKeySize()`` return public key material only.
+For a key pair or a private key they encode its public half. Private and
+secret keys leave the daemon only wrapped (``WrapKey()``); exporting a
+symmetric key or a shared secret fails with ``kKeyNotExportable``, even with
+``kExport`` granted. Export checks ``kExport`` on the public-key permissions
+and fails with ``kKeyOperationNotPermitted`` without it.
+
+.. list-table:: Export encodings per key type
+   :header-rows: 1
+   :widths: 16 12 18 18 18 18
+
+   * - Key type
+     - Provider
+     - Native (format unset)
+     - ``kRaw``
+     - ``kDer``
+     - ``kPem``
+   * - EC (P-256, P-384, P-521)
+     - OpenSSL
+     - DER
+     - uncompressed point ``0x04||X||Y``
+     - SubjectPublicKeyInfo
+     - ``PUBLIC KEY`` block
+   * - RSA, Ed25519
+     - OpenSSL
+     - DER
+     - no
+     - SubjectPublicKeyInfo
+     - ``PUBLIC KEY`` block
+   * - ML-KEM, ML-DSA
+     - PQC
+     - raw
+     - encoded public key
+     - no
+     - no
+   * - AES, HMAC, shared secrets
+     - any
+     - no
+     - no
+     - no
+     - no
+
 MAC Operation Example
 ---------------------
 
@@ -748,7 +852,9 @@ and one dep in ``daemon/common/storage/BUILD``.  No other files change.
    * - ``key_path``
      - Filesystem path to the key material file (file-backed providers)
    * - ``key_format``
-     - Encoding of the file: ``"raw"``, ``"pem"``, ``"der"``
+     - Encoding of the file: ``"raw"``, ``"pem"``, ``"der"``; any other
+       value fails the load. When absent, the key type's native format is
+       used. See `Key import formats`_ for what each key type accepts
    * - ``key``
      - Plain-text key material (hex/base64). **For testing/development only.**
    * - ``pkcs11.label``
