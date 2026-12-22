@@ -134,10 +134,8 @@ score::Result<std::size_t> CertificateObjectImpl::GetPublicKeyExportSize() const
 {
     if (m_public_key_size == 0U)
     {
-        return score::Result<std::size_t>{
-            score::unexpect,
-            MakeError(CryptoErrorCode::kUnsupportedAlgorithm,
-                      "Public key is not available: its algorithm is not supported by the provider")};
+        return score::Result<std::size_t>{score::unexpect,
+                                          MakeError(CryptoErrorCode::kOperationFailed, "Public key is not available")};
     }
     return m_public_key_size;
 }
@@ -148,10 +146,8 @@ score::Result<std::size_t> CertificateObjectImpl::ExportPublicKey(score::cpp::sp
 
     if (m_public_key_size == 0U)
     {
-        return score::Result<std::size_t>{
-            score::unexpect,
-            MakeError(CryptoErrorCode::kUnsupportedAlgorithm,
-                      "Public key is not available: its algorithm is not supported by the provider")};
+        return score::Result<std::size_t>{score::unexpect,
+                                          MakeError(CryptoErrorCode::kOperationFailed, "Public key is not available")};
     }
     if (output.size() < m_public_key_size)
     {
