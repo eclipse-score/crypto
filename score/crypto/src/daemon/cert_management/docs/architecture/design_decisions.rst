@@ -22,7 +22,7 @@ Trust Stores Reference Certificate Slots, Not Raw Paths
 
 .. dec_rec:: Trust Stores Reference Certificate Slots, Not Raw Paths
    :id: dec_rec__crypto_cert_mgmt__ts_ref_slots
-   :version: 1
+   :version: 2
    :status: accepted
    :context: doc__crypto_cert_management_architecture
    :decision: Trust-store membership is expressed as typed references to named certificate slots, never as raw filesystem paths or inline certificate bytes. The slot is the indirection point for loading, caching, and change notification.
@@ -89,6 +89,8 @@ relationship:
      - Slot is externally managed; the trust store may not mutate it.
    * - ``kExclusiveMutable``
      - Slot is trust-store-owned; ``AddCertificateToTrustStore`` may write to it.
+       Client slot writes to it are refused. A slot can be the exclusive member
+       of at most one trust store; a second listing makes those stores unavailable.
    * - ``kConditionalExternal``
      - Slot is externally managed; anchor is disabled if the cert fingerprint
        changes unexpectedly until the application acknowledges the update.
@@ -161,9 +163,11 @@ Four placements were considered:
    ``TrustStoreManager::NotifySlotChanged``/``NotifySlotCrlChanged`` after a
    backend write that may have changed the stored content. Requires ``CertSlotManager`` to depend on
    ``TrustStoreManager``, which already depends on ``CertSlotManager`` — a
-   circular dependency. The exclusive-slot write guard in
-   ``CertSlotRegistry::CheckWriteAccess`` would need to ask ``TrustStoreManager``
-   whether a slot is a trust-store-owned member.
+   circular dependency. An exclusive-slot write guard in
+   ``CertSlotRegistry::CheckWriteAccess`` that asked ``TrustStoreManager`` at
+   write time whether a slot is a trust-store-owned member would need the same
+   reverse dependency. The guard instead reads the exclusive member slots that
+   ``TrustStoreManager::Load`` records in ``CertSlotRegistry`` at startup.
 
 3. **A registered observer on ``CertSlotManager``** — ``CertSlotManager`` exposes
    a slot-change callback interface that ``CertManagementService`` wires to
@@ -214,6 +218,8 @@ Consequences
   holds both collaborators, rather than introducing a cycle between them.
 * ``CertSlotManager`` stays usable, and testable, without a ``TrustStoreManager``
   — it has no awareness that trust stores exist.
+* Client writes to a ``kExclusiveMutable`` member slot are refused, so they
+  never bypass this notification (see ``dec_rec__crypto_cert_mgmt__deny_mutation``).
 
 **Negative:**
 
@@ -225,12 +231,6 @@ Consequences
   ``StoreCertificate``/``ClearSlot``/``StoreCrl``/``ClearCrl`` methods directly
   would silently skip trust-store notification. That rule is held by convention
   inside the component and is not enforced by the type system.
-* A ``kExclusiveMutable`` trust-store member slot configured with a non-empty
-  ``allowed_write_uids`` still lets a listed UID write it directly through
-  ``CertSlotManager``/``ICertSlotHandler``, bypassing both the trust store's
-  write-access gate and this notification. That remains a configuration
-  invariant, recorded under ``dec_rec__crypto_cert_mgmt__deny_mutation``, and is
-  not enforced by this decision.
 * Certificate and CRL notification are two separate code paths
   (``NotifySlotChanged`` vs. ``NotifySlotCrlChanged``) with different cache
   semantics (reload the member vs. refresh only its CRL), which a future third
@@ -408,6 +408,18 @@ Enforcement points:
    * - ``LoadCertificate`` / ``GetSlotInfo`` / ``GetAnchors``
      - None (resource resolution grants access)
 
+A slot that a trust store lists as a ``kExclusiveMutable`` member is written
+only through that trust store's write operations. ``TrustStoreManager::Load``
+records these slots in ``CertSlotRegistry`` at startup, and
+``CertSlotRegistry::CheckWriteAccess`` refuses every slot write to them with
+``kAccessDenied``, whatever the slot's ``allowed_write_uids``. The trust store
+writes its exclusive members through the trust-store seam of
+``CertSlotManager``, after its own write-access check. A recorded slot whose
+``allowed_write_uids`` is not empty is reported in the log at startup; its
+writer UIDs grant nothing. A slot that more than one trust store lists as an
+exclusive member is reported too, and those stores are unavailable until the
+configuration is corrected.
+
 Consequences
 ------------
 
@@ -418,6 +430,11 @@ Consequences
 * Write access to a trust store is independent of write access to its member
   slots — a trust-store administrator can add/remove exclusive members without
   holding write access to the shared-static backing slot.
+* A client cannot write a ``kExclusiveMutable`` member slot directly, even when
+  its slot policy lists writer UIDs, so client writes cannot bypass the trust
+  store's write-access gate, cache updates or write serialization. As a slot is
+  the exclusive member of at most one trust store, a second store cannot write
+  it either.
 * Consistent with the ``key_management`` pattern — same mental model for
   operators configuring both subsystems.
 
@@ -428,14 +445,10 @@ Consequences
 * Misconfigured ``allowed_write_uids`` sets are caught at runtime, not at compile time.
 * Long-term refactoring to a shared ACL component will require updating
   enforcement sites in both ``key_management`` and ``cert_management``.
-* ``CertSlotManager``'s slot-write enforcement is keyed purely off
-  ``allowed_write_uids``; it has no notion of trust-store ownership. A
-  ``kExclusiveMutable`` trust-store member slot must therefore be configured
-  with an empty ``allowed_write_uids`` — the exclusive slot is meant to be
-  written only through the trust store's own write-access gate. A non-empty
-  list on such a slot lets any listed UID write to it directly, bypassing
-  that gate and the trust store's cache/notification bookkeeping. This is
-  a configuration invariant; ``CertSlotManager`` does not enforce it.
+* The exclusive-slot guard depends on ``TrustStoreManager::Load`` having recorded
+  the exclusive member slots in the ``CertSlotRegistry`` that ``CertSlotManager``
+  uses. The registry therefore holds one piece of trust-store-derived state, set
+  once at startup.
 
 ---
 
