@@ -222,6 +222,19 @@ filegroup(
     urls = ["https://github.com/softhsm/SoftHSMv2/archive/refs/tags/2.7.0.tar.gz"],
 )
 
+# *******************************************************************************
+# liboqs 0.16.0
+# *******************************************************************************
+
+http_archive(
+    name = "liboqs",
+    build_file = "//third_party/liboqs:liboqs.BUILD",
+    sha256 = "162d5b510518ee5f285f82fa1f16402a885176e818bf1b1a4c3c91c9a2f01eae",
+    strip_prefix = "liboqs-0.16.0",
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/open-quantum-safe/liboqs/tar.gz/refs/tags/0.16.0"],
+)
+
 # ===============================================================================
 # S C O R E   M O D U L E S
 # ===============================================================================
