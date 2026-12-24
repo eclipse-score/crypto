@@ -52,10 +52,19 @@ class Stream final
     ///       own IsAlgorithmSupported() (checked at handler construction time);
     ///       this only checks that the bound key matches it.
     ///
-    /// @param init_params Context initialization parameters; retained so that
-    ///        Reset() can rebuild the context from them.
+    /// @param init_params Context initialization parameters. Only the provider id
+    ///        and the bound key are kept, for Rebind(); the creation parameters
+    ///        view the request and are not read here.
     [[nodiscard]] Expected<std::monostate, ::score::crypto::daemon::common::DaemonErrorCode> Bind(
         const ::score::crypto::daemon::common::InitializationParams& init_params,
+        const AlgorithmDescriptor& algorithm);
+
+    /// @brief Binds the key that Bind() accepted again, as a handler's Reset() needs.
+    ///
+    /// The key survives kAllocationFailed, so the call can be repeated after that error.
+    ///
+    /// @return kInvalidArgument when no key is bound, otherwise the result of Bind().
+    [[nodiscard]] Expected<std::monostate, ::score::crypto::daemon::common::DaemonErrorCode> Rebind(
         const AlgorithmDescriptor& algorithm);
 
     /// @brief Replaces the digest context with a fresh one.
@@ -75,17 +84,13 @@ class Stream final
     /// @brief The bound key pair, or nullptr when none is bound.
     [[nodiscard]] EVP_PKEY* Key() const noexcept;
 
-    /// @brief The parameters Bind() was given, for rebuilding on Reset().
-    [[nodiscard]] const ::score::crypto::daemon::common::InitializationParams& InitParams() const noexcept
-    {
-        return m_init_params;
-    }
-
   private:
     void Free() noexcept;
 
     EVP_MD_CTX* m_md_ctx{nullptr};
-    ::score::crypto::daemon::common::InitializationParams m_init_params;
+    /// Non-owning: the context node owns the key handler until the context is closed.
+    const ::score::crypto::daemon::key_management::IKeyHandler* m_bound_key{nullptr};
+    ::score::crypto::daemon::common::ProviderId m_provider_id{::score::crypto::daemon::common::kInvalidProviderId};
 };
 
 /// @brief Convert a DER ECDSA-Sig-Value into fixed-length r‖s.

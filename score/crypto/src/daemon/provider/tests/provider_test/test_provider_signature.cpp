@@ -13,7 +13,11 @@
 
 #include <gtest/gtest.h>
 
+#include <openssl/crypto.h>
+
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <string>
@@ -52,6 +56,62 @@ score::crypto::AlgorithmDescriptor Row(std::string_view name)
     EXPECT_TRUE(row.has_value()) << "not in the catalog: " << name;
     return row.value_or(score::crypto::AlgorithmDescriptor{});
 }
+
+/// Counts OpenSSL's allocations and makes a chosen one fail, through OpenSSL's own memory hooks.
+class OpenSslAllocationFault
+{
+  public:
+    /// Must run before OpenSSL allocates anything in this process; it refuses the hooks afterwards.
+    static bool Install()
+    {
+        return CRYPTO_set_mem_functions(&Malloc, &Realloc, &Free) == 1;
+    }
+
+    static void StartCounting()
+    {
+        allocations_ = 0U;
+    }
+
+    static std::size_t Count()
+    {
+        return allocations_;
+    }
+
+    /// Fails the @p nth allocation from now on, counting from 1.
+    static void FailAllocation(std::size_t nth)
+    {
+        allocations_ = 0U;
+        failing_allocation_ = nth;
+    }
+
+    static void Disarm()
+    {
+        failing_allocation_ = 0U;
+    }
+
+  private:
+    static void* Malloc(std::size_t size, const char* /*file*/, int /*line*/)
+    {
+        ++allocations_;
+        return (allocations_ == failing_allocation_) ? nullptr : std::malloc(size);
+    }
+
+    static void* Realloc(void* address, std::size_t size, const char* /*file*/, int /*line*/)
+    {
+        return std::realloc(address, size);
+    }
+
+    static void Free(void* address, const char* /*file*/, int /*line*/)
+    {
+        std::free(address);
+    }
+
+    static std::size_t allocations_;
+    static std::size_t failing_allocation_;
+};
+
+std::size_t OpenSslAllocationFault::allocations_{0U};
+std::size_t OpenSslAllocationFault::failing_allocation_{0U};
 
 using SignatureInputMode = score::crypto::SignatureInputMode;
 using Permission = score::crypto::KeyOperationPermission;
@@ -160,6 +220,7 @@ class ProviderSignatureTest : public ::testing::TestWithParam<SignatureCase>
   protected:
     static void SetUpTestSuite()
     {
+        ASSERT_TRUE(OpenSslAllocationFault::Install());
         provider_ = std::make_shared<provider::score_provider::openssl::OpenSSL>();
         ASSERT_TRUE(provider_->Initialize(provider::ProviderInitContext{0, "OPENSSL"}));
         key_factory_ = provider_->GetKeyFactory();
@@ -186,6 +247,11 @@ class ProviderSignatureTest : public ::testing::TestWithParam<SignatureCase>
             provider_->Shutdown();
             provider_.reset();
         }
+    }
+
+    void TearDown() override
+    {
+        OpenSslAllocationFault::Disarm();
     }
 
     static score::crypto::daemon::common::Handler::Sptr CreateHandler(const std::string& type,
@@ -581,6 +647,136 @@ TEST_P(ProviderSignatureTest, RejectsEmptyPrehashedInput)
     const auto result = sign->Execute({common::actors::OP_ACTOR_SIGN_HANDLER, sign_ops::SIGN_SS}, request);
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument);
+}
+
+// Reset() must rebuild the context without the CTX_CREATE request, whose string and buffer entries are gone by then.
+TEST_P(ProviderSignatureTest, ResetKeepsKeyAndInputModeAfterTheCreationRequestIsGone)
+{
+    const auto& test_case = GetParam();
+    if (!test_case.supported)
+    {
+        GTEST_SKIP() << "Unsupported signature configuration";
+    }
+    const auto& key = *keys_.at(test_case.key_algorithm);
+    auto sign = CreateHandler("SIGN", test_case);
+    auto verify = CreateHandler("VERIFY", test_case);
+    ASSERT_NE(sign, nullptr);
+    ASSERT_NE(verify, nullptr);
+    {
+        const auto algorithm = std::make_unique<std::string>(test_case.signature_algorithm);
+        auto params = InitParams(test_case, key);
+        params.context_creation_params[1U] = std::string_view{*algorithm};
+        ASSERT_TRUE(sign->InitializeContext(params).has_value());
+        ASSERT_TRUE(verify->InitializeContext(params).has_value());
+    }
+
+    const auto input = score::cpp::span<const std::uint8_t>{test_case.input.data(), test_case.input.size()};
+    if (test_case.key_algorithm != "Ed25519")
+    {
+        // Leave a stream open on both sides, so that Reset() also has accumulated input to discard.
+        ASSERT_TRUE(Execute(*sign, common::actors::OP_ACTOR_SIGN_HANDLER, sign_ops::SIGN_INIT).empty());
+        ASSERT_TRUE(Execute(*sign, common::actors::OP_ACTOR_SIGN_HANDLER, sign_ops::SIGN_UPDATE, {input}).empty());
+        ASSERT_TRUE(Execute(*verify, common::actors::OP_ACTOR_VERIFY_HANDLER, verify_ops::VERIFY_INIT).empty());
+        ASSERT_TRUE(
+            Execute(*verify, common::actors::OP_ACTOR_VERIFY_HANDLER, verify_ops::VERIFY_UPDATE, {input}).empty());
+    }
+
+    // The second Reset() shows that the first one kept everything the next one needs.
+    for (int round = 0; round < 2; ++round)
+    {
+        common::RequestParameters sign_reset;
+        ASSERT_TRUE(
+            sign->Execute({common::actors::OP_ACTOR_SIGN_HANDLER, sign_ops::SIGN_RESET}, sign_reset).has_value());
+        common::RequestParameters verify_reset;
+        ASSERT_TRUE(verify->Execute({common::actors::OP_ACTOR_VERIFY_HANDLER, verify_ops::VERIFY_RESET}, verify_reset)
+                        .has_value());
+    }
+
+    std::vector<std::uint8_t> signature(test_case.signature_size);
+    auto signed_response = Execute(*sign,
+                                   common::actors::OP_ACTOR_SIGN_HANDLER,
+                                   sign_ops::SIGN_SS,
+                                   {input, score::cpp::span<std::uint8_t>{signature.data(), signature.size()}});
+    ASSERT_EQ(signed_response.size(), 1U);
+    ASSERT_EQ(std::get<std::uint64_t>(signed_response.at(0)), test_case.signature_size);
+    const auto signature_input = score::cpp::span<const std::uint8_t>{signature.data(), signature.size()};
+
+    // A verifier that was never reset detects a signer that lost its input mode; two reset handlers would agree.
+    auto fresh_verify = CreateHandler("VERIFY", test_case);
+    ASSERT_NE(fresh_verify, nullptr);
+    ASSERT_TRUE(fresh_verify->InitializeContext(InitParams(test_case, key)).has_value());
+    auto fresh_verdict = Execute(
+        *fresh_verify, common::actors::OP_ACTOR_VERIFY_HANDLER, verify_ops::VERIFY_SS, {input, signature_input});
+    ASSERT_EQ(fresh_verdict.size(), 1U);
+    EXPECT_TRUE(std::get<bool>(fresh_verdict.at(0))) << test_case.name;
+
+    auto reset_verdict =
+        Execute(*verify, common::actors::OP_ACTOR_VERIFY_HANDLER, verify_ops::VERIFY_SS, {input, signature_input});
+    ASSERT_EQ(reset_verdict.size(), 1U);
+    EXPECT_TRUE(std::get<bool>(reset_verdict.at(0))) << test_case.name;
+}
+
+// A failed allocation is transient, so it must not cost the context its key.
+TEST_P(ProviderSignatureTest, ResetCanBeRetriedAfterAFailedAllocation)
+{
+    const auto& test_case = GetParam();
+    if (!test_case.supported)
+    {
+        GTEST_SKIP() << "Unsupported signature configuration";
+    }
+    const auto& key = *keys_.at(test_case.key_algorithm);
+    auto sign = CreateHandler("SIGN", test_case);
+    auto verify = CreateHandler("VERIFY", test_case);
+    ASSERT_NE(sign, nullptr);
+    ASSERT_NE(verify, nullptr);
+    const auto params = InitParams(test_case, key);
+    ASSERT_TRUE(sign->InitializeContext(params).has_value());
+    ASSERT_TRUE(verify->InitializeContext(params).has_value());
+
+    for (auto* const crypto_handler : {sign.get(), verify.get()})
+    {
+        // The digest context is the last thing Reset() allocates; the key checks before it may allocate too.
+        OpenSslAllocationFault::StartCounting();
+        ASSERT_TRUE(crypto_handler->Reset().has_value());
+        const auto digest_context_allocation = OpenSslAllocationFault::Count();
+        ASSERT_GT(digest_context_allocation, 0U);
+
+        OpenSslAllocationFault::FailAllocation(digest_context_allocation);
+        const auto failed = crypto_handler->Reset();
+        OpenSslAllocationFault::Disarm();
+        ASSERT_FALSE(failed.has_value());
+        ASSERT_EQ(failed.error(), common::DaemonErrorCode::kAllocationFailed);
+
+        ASSERT_TRUE(crypto_handler->Reset().has_value());
+    }
+
+    const auto input = score::cpp::span<const std::uint8_t>{test_case.input.data(), test_case.input.size()};
+    std::vector<std::uint8_t> signature(test_case.signature_size);
+    auto signed_response = Execute(*sign,
+                                   common::actors::OP_ACTOR_SIGN_HANDLER,
+                                   sign_ops::SIGN_SS,
+                                   {input, score::cpp::span<std::uint8_t>{signature.data(), signature.size()}});
+    ASSERT_EQ(signed_response.size(), 1U);
+    ASSERT_EQ(std::get<std::uint64_t>(signed_response.at(0)), test_case.signature_size);
+    auto verdict = Execute(*verify,
+                           common::actors::OP_ACTOR_VERIFY_HANDLER,
+                           verify_ops::VERIFY_SS,
+                           {input, score::cpp::span<const std::uint8_t>{signature.data(), signature.size()}});
+    ASSERT_EQ(verdict.size(), 1U);
+    EXPECT_TRUE(std::get<bool>(verdict.at(0))) << test_case.name;
+}
+
+TEST_P(ProviderSignatureTest, ResetWithoutABoundKeyIsRejected)
+{
+    const auto& test_case = GetParam();
+    for (const auto* const type : {"SIGN", "VERIFY"})
+    {
+        auto unbound = CreateHandler(type, test_case);
+        ASSERT_NE(unbound, nullptr);
+        const auto result = unbound->Reset();
+        ASSERT_FALSE(result.has_value()) << type;
+        EXPECT_EQ(result.error(), common::DaemonErrorCode::kInvalidArgument) << type;
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(AllAlgorithms,

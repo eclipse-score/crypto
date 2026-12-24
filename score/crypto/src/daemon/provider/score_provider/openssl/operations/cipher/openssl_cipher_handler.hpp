@@ -107,7 +107,10 @@ class OpenSslCipherHandler final
 
     EVP_CIPHER* m_cipher{nullptr};
     EVP_CIPHER_CTX* m_ctx{nullptr};
-    ::score::crypto::daemon::common::InitializationParams m_init_params;
+    /// The bound key and its provider, kept so that Reset() can bind the key again. Non-owning: the context node owns
+    /// the key handler until the context is closed.
+    const ::score::crypto::daemon::key_management::IKeyHandler* m_bound_key{nullptr};
+    ::score::crypto::daemon::common::ProviderId m_provider_id{::score::crypto::daemon::common::kInvalidProviderId};
 
     static constexpr std::string_view LOG_PREFIX = "[OPENSSL_CIPHER_HANDLER]";
 };

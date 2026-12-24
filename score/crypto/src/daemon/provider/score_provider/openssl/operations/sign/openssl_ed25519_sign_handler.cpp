@@ -79,7 +79,12 @@ Expected<std::monostate, DaemonErrorCode> OpenSslEd25519SignHandler::InitializeC
 
 Expected<std::monostate, DaemonErrorCode> OpenSslEd25519SignHandler::Reset()
 {
-    return InitializeContext(m_stream.InitParams());
+    auto base = ScoreSignHandler::Reset();
+    if (!base.has_value())
+    {
+        return base;
+    }
+    return m_stream.Rebind(m_algorithm);
 }
 
 std::size_t OpenSslEd25519SignHandler::GetSignatureSize() const noexcept

@@ -77,13 +77,13 @@ bool OpenSslCipherHandler::IsAlgorithmSupported(const AlgorithmDescriptor& algor
 
 bool OpenSslCipherHandler::GetBoundKeyMaterial(const std::uint8_t*& key_bytes, std::size_t& key_len) const noexcept
 {
-    if (m_init_params.bound_key_handler == nullptr)
+    if (m_bound_key == nullptr)
     {
         return false;
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) - provider id verified in InitializeContext
-    const auto* openssl_key = static_cast<const ::score::crypto::daemon::provider::openssl::OpenSslKeyHandler*>(
-        m_init_params.bound_key_handler);
+    const auto* openssl_key =
+        static_cast<const ::score::crypto::daemon::provider::openssl::OpenSslKeyHandler*>(m_bound_key);
     key_bytes = openssl_key->GetRawKeyBytes(key_len);
     return (key_bytes != nullptr) && (key_len > 0U);
 }
@@ -141,14 +141,15 @@ bool OpenSslCipherHandler::GetBoundKeyMaterial(const std::uint8_t*& key_bytes, s
         return ::score::crypto::make_unexpected(DaemonErrorCode::kInvalidArgument);
     }
 
-    m_init_params = init_params;
+    m_bound_key = init_params.bound_key_handler;
+    m_provider_id = init_params.provider_id;
 
     const std::uint8_t* key_bytes{nullptr};
     std::size_t key_len{0U};
     if (!GetBoundKeyMaterial(key_bytes, key_len))
     {
         score::mw::log::LogError() << LOG_PREFIX << "InitializeContext: bound key has no raw key material";
-        m_init_params = {};
+        m_bound_key = nullptr;
         return ::score::crypto::make_unexpected(DaemonErrorCode::kInvalidArgument);
     }
 
@@ -159,7 +160,7 @@ bool OpenSslCipherHandler::GetBoundKeyMaterial(const std::uint8_t*& key_bytes, s
     {
         score::mw::log::LogError() << LOG_PREFIX << "InitializeContext: key length" << key_len
                                    << "does not match algorithm requirement" << expected_key_size;
-        m_init_params = {};
+        m_bound_key = nullptr;
         return ::score::crypto::make_unexpected(DaemonErrorCode::kIncompatibleKeyType);
     }
 
@@ -169,7 +170,11 @@ bool OpenSslCipherHandler::GetBoundKeyMaterial(const std::uint8_t*& key_bytes, s
 
 ::score::crypto::Expected<std::monostate, DaemonErrorCode> OpenSslCipherHandler::Reset()
 {
-    return InitializeContext(m_init_params);
+    // With no creation parameters, InitializeContext() keeps the direction and padding set at CTX_CREATE.
+    ::score::crypto::daemon::common::InitializationParams params{};
+    params.provider_id = m_provider_id;
+    params.bound_key_handler = m_bound_key;
+    return InitializeContext(params);
 }
 
 // ---------------------------------------------------------------------------
