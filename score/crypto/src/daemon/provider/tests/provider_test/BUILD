@@ -50,6 +50,7 @@ cc_test(
         "//score/crypto/src/daemon/provider/handler:verify_handler_operations",
         "//score/crypto/src/daemon/provider/score_provider/openssl:provider_openssl_library",
         "@googletest//:gtest",
+        "@score_openssl//:openssl",
     ],
 )
 
@@ -69,6 +70,28 @@ cc_test(
         "//score/crypto/src/daemon/provider:provider_headers",
         "//score/crypto/src/daemon/provider/handler:crypto_handler_factory_headers",
         "//score/crypto/src/daemon/provider/handler:mac_handler_operations",
+        "//score/crypto/src/daemon/provider/score_provider/openssl:provider_openssl_library",
+        "//score/tests/utility",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "test_provider_cipher",
+    srcs = ["test_provider_cipher.cpp"],
+    data = ["//score/tests/test_vectors/block_cipher/CBC-AES128:block_cipher_test_vectors"],
+    target_compatible_with = select({
+        "//score/crypto/src/backend:openssl_backend_active": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//score/crypto/src/daemon/common",
+        "//score/crypto/src/daemon/common:algorithm_catalog",
+        "//score/crypto/src/daemon/common/context:context_mode",
+        "//score/crypto/src/daemon/key_management:key_management_headers",
+        "//score/crypto/src/daemon/provider:provider_headers",
+        "//score/crypto/src/daemon/provider/handler:cipher_handler_operations",
+        "//score/crypto/src/daemon/provider/handler:crypto_handler_factory_headers",
         "//score/crypto/src/daemon/provider/score_provider/openssl:provider_openssl_library",
         "//score/tests/utility",
         "@googletest//:gtest_main",

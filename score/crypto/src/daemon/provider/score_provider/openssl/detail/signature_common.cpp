@@ -103,13 +103,13 @@ void Stream::Free() noexcept
 
 EVP_PKEY* Stream::Key() const noexcept
 {
-    if (m_init_params.bound_key_handler == nullptr)
+    if (m_bound_key == nullptr)
     {
         return nullptr;
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast) - provider id verified in Bind
-    const auto* openssl_key = static_cast<const ::score::crypto::daemon::provider::openssl::OpenSslKeyHandler*>(
-        m_init_params.bound_key_handler);
+    const auto* openssl_key =
+        static_cast<const ::score::crypto::daemon::provider::openssl::OpenSslKeyHandler*>(m_bound_key);
     return openssl_key->GetPkey();
 }
 
@@ -134,13 +134,14 @@ Expected<std::monostate, DaemonErrorCode> Stream::Bind(
         return ::score::crypto::make_unexpected(DaemonErrorCode::kInvalidArgument);
     }
 
-    m_init_params = init_params;
+    m_bound_key = init_params.bound_key_handler;
+    m_provider_id = init_params.provider_id;
 
     EVP_PKEY* pkey = Key();
     if (pkey == nullptr)
     {
         score::mw::log::LogError() << kLogPrefix << "Bind: bound key holds no key pair";
-        m_init_params = {};
+        m_bound_key = nullptr;
         return ::score::crypto::make_unexpected(DaemonErrorCode::kIncompatibleKeyType);
     }
 
@@ -171,19 +172,27 @@ Expected<std::monostate, DaemonErrorCode> Stream::Bind(
     {
         score::mw::log::LogError() << kLogPrefix << "Bind"
                                    << ": bound key type, size, or curve is incompatible with " << algorithm.name;
-        m_init_params = {};
+        m_bound_key = nullptr;
         return ::score::crypto::make_unexpected(DaemonErrorCode::kIncompatibleKeyType);
     }
 
     m_md_ctx = EVP_MD_CTX_new();
     if (m_md_ctx == nullptr)
     {
+        // The key stays bound, so a Reset() that fails here can be retried.
         score::mw::log::LogError() << kLogPrefix << "Bind: EVP_MD_CTX_new failed";
-        m_init_params = {};
         return ::score::crypto::make_unexpected(DaemonErrorCode::kAllocationFailed);
     }
 
     return std::monostate{};
+}
+
+Expected<std::monostate, DaemonErrorCode> Stream::Rebind(const AlgorithmDescriptor& algorithm)
+{
+    ::score::crypto::daemon::common::InitializationParams params{};
+    params.provider_id = m_provider_id;
+    params.bound_key_handler = m_bound_key;
+    return Bind(params, algorithm);
 }
 
 Expected<std::monostate, DaemonErrorCode> Stream::Restart()

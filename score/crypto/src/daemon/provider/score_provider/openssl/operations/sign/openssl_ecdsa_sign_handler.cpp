@@ -81,7 +81,19 @@ bool OpenSslEcdsaSignHandler::IsAlgorithmSupported(const AlgorithmDescriptor& al
 
 ::score::crypto::Expected<std::monostate, DaemonErrorCode> OpenSslEcdsaSignHandler::Reset()
 {
-    return InitializeContext(m_stream.InitParams());
+    // The input mode set at CTX_CREATE stays in effect.
+    auto base = ScoreSignHandler::Reset();
+    if (!base.has_value())
+    {
+        return base;
+    }
+    auto bound = m_stream.Rebind(m_algorithm);
+    if (!bound.has_value())
+    {
+        return bound;
+    }
+    m_prehashed_data.clear();
+    return std::monostate{};
 }
 
 // ---------------------------------------------------------------------------

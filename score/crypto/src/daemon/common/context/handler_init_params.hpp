@@ -52,10 +52,11 @@ struct InitializationParams
     /// Handlers may extract provider-specific extended parameters from this
     /// vector without requiring mediator changes for each new field.
     /// The entries are non-owning: string and buffer entries view the request
-    /// and are valid only during InitializeContext(). A handler that needs a
-    /// value afterwards, for example on Reset(), keeps its own copy; a handler
-    /// that keeps these parameters to call InitializeContext() again reads only
-    /// value entries from them.
+    /// and are valid only during InitializeContext(). A handler must therefore
+    /// not keep this vector, or a copy of the whole InitializationParams, beyond
+    /// that call. A handler that needs a value afterwards, for example on
+    /// Reset(), keeps only that value, and copies a string or buffer into an
+    /// owning type.
     /// Wire layout:
     /// [0]=context_type
     /// [1]=algorithm
