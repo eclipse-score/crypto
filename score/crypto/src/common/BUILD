@@ -11,7 +11,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # *******************************************************************************
 
-load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 
 cc_library(
     name = "common_types",
@@ -28,5 +28,20 @@ cc_library(
     deps = [
         # Use results for deatils/expected, as it is not directly visible
         "@score_baselibs//score/result",
+    ],
+)
+
+cc_library(
+    name = "checked_narrow",
+    hdrs = ["checked_narrow.hpp"],
+    visibility = ["//:__subpackages__"],
+)
+
+cc_test(
+    name = "checked_narrow_test",
+    srcs = ["checked_narrow_test.cpp"],
+    deps = [
+        ":checked_narrow",
+        "@googletest//:gtest_main",
     ],
 )
