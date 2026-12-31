@@ -76,6 +76,35 @@ std::string ReadVector(const std::string& relative_path)
     return {std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
 }
 
+std::vector<std::uint8_t> ExtractExpectedSpkiFromPem(const std::string& pem)
+{
+    std::unique_ptr<BIO, decltype(&BIO_free)> bio{BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), &BIO_free};
+    if (!bio)
+    {
+        return {};
+    }
+    std::unique_ptr<X509, decltype(&X509_free)> cert{PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr),
+                                                     &X509_free};
+    if (!cert)
+    {
+        return {};
+    }
+    EVP_PKEY* pkey = X509_get0_pubkey(cert.get());
+    if (!pkey)
+    {
+        return {};
+    }
+    unsigned char* buf = nullptr;
+    const int len = i2d_PUBKEY(pkey, &buf);
+    if (len <= 0 || buf == nullptr)
+    {
+        return {};
+    }
+    std::vector<std::uint8_t> out(buf, buf + len);
+    OPENSSL_free(buf);
+    return out;
+}
+
 TEST(OpenSslCertParserTest, PublicKeyAlgorithmNameComesFromTheCatalog)
 {
     // Names are the catalog spellings. Ed448 has no key row in the catalog, so its name is empty.
@@ -98,7 +127,9 @@ TEST(OpenSslCertParserTest, PublicKeyAlgorithmNameComesFromTheCatalog)
             parser.ParseCertificate(reinterpret_cast<const std::uint8_t*>(pem.data()), pem.size(), FormatType::kPem);
         ASSERT_TRUE(result.has_value()) << path;
         EXPECT_EQ((*result)->GetChainMetadata().public_key_algorithm, name) << path;
-        EXPECT_FALSE((*result)->GetChainMetadata().public_key_der.empty()) << path;
+        const auto expected_spki = ExtractExpectedSpkiFromPem(pem);
+        ASSERT_FALSE(expected_spki.empty()) << path;
+        EXPECT_EQ((*result)->GetChainMetadata().public_key_der, expected_spki) << path;
     }
 }
 
@@ -727,7 +758,10 @@ TEST(OpenSslCertParserTest, ExtractsSpkiForUnknownPublicKeyAlgorithm)
     const auto result = parser.ParseCertificate(der.data(), der.size(), FormatType::kDer);
 
     ASSERT_TRUE(result.has_value());
-    EXPECT_FALSE((*result)->GetChainMetadata().public_key_der.empty());
+    const std::vector<std::uint8_t> expected_spki{0x30U, 0x13U, 0x30U, 0x0AU, 0x06U, 0x06U, 0x2AU,
+                                                  0x03U, 0x04U, 0x05U, 0x06U, 0x07U, 0x05U, 0x00U,
+                                                  0x03U, 0x05U, 0x00U, 0xABU, 0xABU, 0xABU, 0xABU};
+    EXPECT_EQ((*result)->GetChainMetadata().public_key_der, expected_spki);
     EXPECT_TRUE((*result)->GetChainMetadata().public_key_algorithm.empty());
 }
 }  // namespace
