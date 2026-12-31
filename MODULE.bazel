@@ -63,7 +63,7 @@ bazel_dep(name = "rules_cc", version = "0.2.26")
 # *******************************************************************************
 bazel_dep(
     name = "score_bazel_cpp_toolchains",
-    version = "1.0.5",
+    version = "1.1.0",
     dev_dependency = True,
 )
 
@@ -101,36 +101,33 @@ gcc.toolchain(
 )
 
 # *******************************************************************************
-# Setting GCC (CPU:x86_64|OS:QNX|version(sdp):8.0.0|ES:posix)
+# Setting GCC (CPU:x86_64|OS:QNX|version(sdp):8.0.5|ES:posix)
 # *******************************************************************************
 gcc.toolchain(
     name = "score_qcc_x86_64_toolchain",
-    sdp_version = "8.0.4",
+    sdp_version = "8.0.5",
     target_cpu = "x86_64",
     target_os = "qnx",
     use_default_package = True,
-    version = "12.2.0",
 )
 
 # *******************************************************************************
-# Setting GCC (CPU:aarch64|OS:QNX|version(sdp):8.0.0|ES:posix)
+# Setting GCC (CPU:aarch64|OS:QNX|version(sdp):8.0.5|ES:posix)
 # *******************************************************************************
 gcc.toolchain(
     name = "score_qcc_aarch64_toolchain",
-    sdp_version = "8.0.4",
+    sdp_version = "8.0.5",
     target_cpu = "aarch64",
     target_os = "qnx",
     use_default_package = True,
-    version = "12.2.0",
 )
 use_repo(
     gcc,
+    "qnx_sdp_8_0_5_pkg",
     "score_gcc_aarch64_toolchain",
     "score_gcc_x86_64_toolchain",
     "score_qcc_aarch64_toolchain",
-    "score_qcc_aarch64_toolchain_pkg",
     "score_qcc_x86_64_toolchain",
-    "score_qcc_x86_64_toolchain_pkg",
 )
 
 # *******************************************************************************
@@ -170,9 +167,11 @@ bazel_dep(name = "score_crates", version = "0.0.16")
 bazel_dep(name = "score_rules_imagefs", version = "0.2.1", dev_dependency = True)
 
 imagefs = use_extension("@score_rules_imagefs//extensions:imagefs.bzl", "imagefs", dev_dependency = True)
+
+# Both IFS toolchains use the 8.0.0 platform label for all QNX 8.0.x packages.
 imagefs.toolchain(
     name = "score_qnx_x86_64_ifs_toolchain",
-    sdp_to_import = "@score_qcc_x86_64_toolchain_pkg",
+    sdp_to_import = "@qnx_sdp_8_0_5_pkg",
     sdp_version = "8.0.0",
     target_cpu = "x86_64",
     target_os = "qnx",
@@ -180,7 +179,7 @@ imagefs.toolchain(
 )
 imagefs.toolchain(
     name = "score_qnx_aarch64_ifs_toolchain",
-    sdp_to_import = "@score_qcc_aarch64_toolchain_pkg",
+    sdp_to_import = "@qnx_sdp_8_0_5_pkg",
     sdp_version = "8.0.0",
     target_cpu = "aarch64",
     target_os = "qnx",

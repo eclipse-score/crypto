@@ -87,6 +87,13 @@ cd YOUR_PROJECT
 > DISCLAIMER: Depending what module implements, it's possible that different
 > configuration flags needs to be set on command line.
 
+The x86_64 and AArch64 QNX builds share SDP 8.0.5, including the IFS toolchains.
+Downloading the [private SDP archive](https://github.com/eclipse-score/qnx_sdp_pkg)
+requires Python 3 and a GitHub token with read access to the repository contents.
+Set `GH_TOKEN` or use another [supported authentication method](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/v1.1.0/docs/consumers/qnx_authentication.md).
+You can also [use a local SDP](https://github.com/eclipse-score/bazel_cpp_toolchains/blob/v1.1.0/docs/consumers/qnx_integration.md#use-your-own-sdp)
+by overriding `qnx_sdp_8_0_5_pkg`. Both options require a valid QNX license to build.
+
 To build all targets of the module the following command can be used:
 
 ```sh
