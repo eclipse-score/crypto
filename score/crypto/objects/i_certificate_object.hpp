@@ -103,8 +103,7 @@ class ICertificateObject : public ICryptoObject
     /// PQC algorithms (e.g., ML-DSA-65) may have public keys in the kilobyte
     /// range; always query rather than assuming a fixed upper bound.
     ///
-    /// @return Required buffer size in bytes, or kUnsupportedAlgorithm if the provider could not encode the
-    ///         certificate's public key.
+    /// @return Required buffer size in bytes, or kOperationFailed if the public key is not available.
     virtual score::Result<std::size_t> GetPublicKeyExportSize() const noexcept = 0;
 
     /// @brief Exports the certificate's public key in DER (SubjectPublicKeyInfo) format.

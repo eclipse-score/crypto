@@ -76,6 +76,35 @@ std::string ReadVector(const std::string& relative_path)
     return {std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
 }
 
+std::vector<std::uint8_t> ExtractExpectedSpkiFromPem(const std::string& pem)
+{
+    std::unique_ptr<BIO, decltype(&BIO_free)> bio{BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), &BIO_free};
+    if (!bio)
+    {
+        return {};
+    }
+    std::unique_ptr<X509, decltype(&X509_free)> cert{PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr),
+                                                     &X509_free};
+    if (!cert)
+    {
+        return {};
+    }
+    EVP_PKEY* pkey = X509_get0_pubkey(cert.get());
+    if (!pkey)
+    {
+        return {};
+    }
+    unsigned char* buf = nullptr;
+    const int len = i2d_PUBKEY(pkey, &buf);
+    if (len <= 0 || buf == nullptr)
+    {
+        return {};
+    }
+    std::vector<std::uint8_t> out(buf, buf + len);
+    OPENSSL_free(buf);
+    return out;
+}
+
 TEST(OpenSslCertParserTest, PublicKeyAlgorithmNameComesFromTheCatalog)
 {
     // Names are the catalog spellings. Ed448 has no key row in the catalog, so its name is empty.
@@ -98,7 +127,9 @@ TEST(OpenSslCertParserTest, PublicKeyAlgorithmNameComesFromTheCatalog)
             parser.ParseCertificate(reinterpret_cast<const std::uint8_t*>(pem.data()), pem.size(), FormatType::kPem);
         ASSERT_TRUE(result.has_value()) << path;
         EXPECT_EQ((*result)->GetChainMetadata().public_key_algorithm, name) << path;
-        EXPECT_FALSE((*result)->GetChainMetadata().public_key_der.empty()) << path;
+        const auto expected_spki = ExtractExpectedSpkiFromPem(pem);
+        ASSERT_FALSE(expected_spki.empty()) << path;
+        EXPECT_EQ((*result)->GetChainMetadata().public_key_der, expected_spki) << path;
     }
 }
 
@@ -692,4 +723,45 @@ TEST(OpenSslCertParserTest, ParsesNotBeforeOneSecondBeforeUnixEpoch)
     EXPECT_EQ((*result)->GetNotBefore(), -1);
 }
 
+TEST(OpenSslCertParserTest, ExtractsSpkiForUnknownPublicKeyAlgorithm)
+{
+    auto pkey = GenerateRsaKey();
+    ASSERT_TRUE(pkey);
+
+    X509Ptr cert{X509_new()};
+    ASSERT_TRUE(cert);
+    X509_set_version(cert.get(), 2);
+    ASN1_INTEGER_set(X509_get_serialNumber(cert.get()), 1);
+    X509_gmtime_adj(X509_getm_notBefore(cert.get()), 0);
+    X509_gmtime_adj(X509_getm_notAfter(cert.get()), 365L * 24L * 3600L);
+
+    X509_NAME* name = X509_get_subject_name(cert.get());
+    X509_NAME_add_entry_by_txt(
+        name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("Unknown-Alg-Test"), -1, -1, 0);
+    X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("Eclipse"), -1, -1, 0);
+    X509_set_issuer_name(cert.get(), name);
+
+    // Inject an unrecognized OID and raw key bytes directly into SubjectPublicKeyInfo.
+    X509_PUBKEY* pubkey = X509_get_X509_PUBKEY(cert.get());
+    ASSERT_NE(pubkey, nullptr);
+    ASN1_OBJECT* oid = OBJ_txt2obj("1.2.3.4.5.6.7", 1);
+    ASSERT_NE(oid, nullptr);
+    auto* raw_key = static_cast<unsigned char*>(OPENSSL_malloc(4));
+    ASSERT_NE(raw_key, nullptr);
+    std::fill_n(raw_key, 4, 0xAB);
+    ASSERT_EQ(X509_PUBKEY_set0_param(pubkey, oid, V_ASN1_NULL, nullptr, raw_key, 4), 1);
+
+    ASSERT_GT(X509_sign(cert.get(), pkey.get(), EVP_sha256()), 0);
+    const auto der = X509ToDer(cert.get());
+
+    OpenSslCertParser parser{ProviderId{1U}};
+    const auto result = parser.ParseCertificate(der.data(), der.size(), FormatType::kDer);
+
+    ASSERT_TRUE(result.has_value());
+    const std::vector<std::uint8_t> expected_spki{0x30U, 0x13U, 0x30U, 0x0AU, 0x06U, 0x06U, 0x2AU,
+                                                  0x03U, 0x04U, 0x05U, 0x06U, 0x07U, 0x05U, 0x00U,
+                                                  0x03U, 0x05U, 0x00U, 0xABU, 0xABU, 0xABU, 0xABU};
+    EXPECT_EQ((*result)->GetChainMetadata().public_key_der, expected_spki);
+    EXPECT_TRUE((*result)->GetChainMetadata().public_key_algorithm.empty());
+}
 }  // namespace
