@@ -76,11 +76,11 @@
     "url": "https://eclipse-score.github.io/crypto/pr-543/"
   },
   {
-    "version": "v0.1.0",
-    "url": "https://eclipse-score.github.io/crypto/v0.1.0/"
-  },
-  {
     "version": "pr-563",
     "url": "https://eclipse-score.github.io/crypto/pr-563/"
+  },
+  {
+    "version": "v0.1.0",
+    "url": "https://eclipse-score.github.io/crypto/v0.1.0/"
   }
 ]
